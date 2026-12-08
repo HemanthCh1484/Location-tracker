@@ -278,7 +278,7 @@ function popupHtml(rec) {
   const trs = headers.map((h, i) => h ? '<tr><td>' + esc(h) + '</td><td>' + esc(pretty(rec.raw[i] ?? '')) + '</td></tr>' : '').join('');
   const g = rec.ll ? 'https://www.google.com/maps/search/?api=1&query=' + rec.ll[0] + ',' + rec.ll[1] : '';
   return '<div class="pop"><b class="t"><span class="dot" style="background:' + c + '"></span>' + esc(rec.surveyor) + '</b>' +
-    '<table>' + trs + '<tr><td>Sheet row</td><td>' + rec.id + '</td></tr></table>' +
+    '<table>' + trs + '</table>' +
     (g ? '<a href="' + g + '" target="_blank" rel="noopener">Open in Google Maps ↗</a>' : '') + '</div>';
 }
 
@@ -422,7 +422,9 @@ async function fetchSheet(id, tab, from) {
     gvCols = t.cols.map(c => ({id: c.id, label: c.label || '', type: c.type})).filter(c => !hide.includes(norm(c.label)) || !c.label);
   }
   const offset = Math.max(0, from - 2);
-  const t = await gviz(id, tab, 'select ' + gvCols.map(c => c.id).join(',') + (offset ? ' offset ' + offset : ''));
+  // only rows that have a surveyor or a location (skips blank rows that only hold copied-down formulas)
+  const dc = detect(gvCols.map(c => c.label)), need = ['surveyor', 'geo'].filter(f => dc[f] != null).map(f => gvCols[dc[f]].id + ' is not null');
+  const t = await gviz(id, tab, 'select ' + gvCols.map(c => c.id).join(',') + (need.length ? ' where ' + need.join(' or ') : '') + (offset ? ' offset ' + offset : ''));
   const types = t.cols.map(c => c.type);
   const rows = (t.rows || []).map(r => r.c.map((c, j) => gvCell(c, types[j])));
   return {headers: gvCols.map(c => c.label), rows, firstRow: offset + 2, lastRow: offset + 1 + rows.length};
@@ -447,9 +449,12 @@ async function load(full) {
     const d = await fetchData(from);
     const hdrChanged = d.headers.join('\u0001') !== headers.join('\u0001');
     if (!full && (hdrChanged || d.lastRow < lastRow)) { busy = false; return load(true); }
-    if (hdrChanged) { headers = d.headers; col = detect(headers, d.rows.slice(-500)); }
+    if (hdrChanged) { headers = d.headers; col = detect(headers, d.rows.filter(r => r.filter(v => String(v ?? '').trim()).length > 3).slice(-1000)); }
     const fresh = [];
-    d.rows.forEach((r, i) => { if (r.some(v => String(v ?? '').trim() !== '')) fresh.push(toRec(r, d.firstRow + i)); });
+    d.rows.forEach((r, i) => {
+      const rec = toRec(r, d.firstRow + i);
+      if (rec.ll || (col.surveyor != null && String(r[col.surveyor] ?? '').trim())) fresh.push(rec);   // skip empty/formula-only rows
+    });
     const prevLast = lastRow, prevIds = new Set(rows.map(r => r.id));
     rows = (full || !prevLast) ? fresh : rows.filter(r => r.id < d.firstRow).concat(fresh);
     lastRow = rows.reduce((m, r) => Math.max(m, r.id), 0);
