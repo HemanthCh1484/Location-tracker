@@ -10,17 +10,11 @@ A live map of survey samples from a Google Sheet. Each surveyor's samples appear
 | `config.js` | Optional: the sheet link used for every visitor |
 | `Code.gs` | Google Apps Script that reads the sheet and sends the data to the website |
 
-## Connect your Google Sheet
+## Where the data comes from
 
-1. Open the Google Sheet → **Extensions → Apps Script**.
-2. Paste `Code.gs` into the editor. Set `SHEET_NAME` (the tab with the samples) and change `ACCESS_KEY` to a long random value.
-3. **Deploy → New deployment → Web app**. Set Execute as: **Me** and Who has access: **Anyone**. Deploy and approve the prompt.
-4. Copy the Web app URL (it ends in `/exec`).
-5. Open the website, click **Connect sheet**, and paste the URL and the access key. These are saved in that browser only.
+The site reads the Google Sheet set in `config.js` (`sheetId` and the tab `sheetName`) straight from Google. No setup is needed, as long as the sheet is shared as **Anyone with the link can view**. New rows show up on the map within 30 seconds. Columns listed in `hideColumns` are never downloaded.
 
-Without a connection the site shows demo data.
-
-After changing `Code.gs`, go to **Deploy → Manage deployments → Edit → Version: New version → Deploy** to keep the same URL.
+**More private option:** keep the sheet Restricted and use `Code.gs` as an Apps Script Web app (Execute as Me, access Anyone). Then put its `/exec` URL in `config.js` → `apiUrl`. Set the access key in Apps Script only, and enter it on the site with **Sheet settings**. Never commit the key to this public repo.
 
 ## Columns it looks for
 

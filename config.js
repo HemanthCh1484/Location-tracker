@@ -1,7 +1,10 @@
-// Optional: fill these in so the website connects to your Google Sheet for every visitor.
-// Leave them empty and use the "Connect sheet" button on the page instead (saved per browser).
-// Note: anything written here is public if the repository or website is public.
+// The website reads this Google Sheet directly (it must be shared as "Anyone with the link can view").
 window.SHEET_CONFIG = {
-  apiUrl: '',     // Apps Script Web app URL, ends in /exec
-  accessKey: ''   // the ACCESS_KEY from Code.gs
+  sheetId: '1mlKxfDEOobqNwMvbBpZ_K2ivqUzC9CzQvXsAOsahNMY',
+  sheetName: 'data',
+  hideColumns: ['Surveyor Mobile', 'Device ID'],   // never downloaded or shown
+
+  // Optional, more private alternative: an Apps Script Web app (see Code.gs). If set, it is used instead.
+  apiUrl: '',
+  accessKey: ''
 };

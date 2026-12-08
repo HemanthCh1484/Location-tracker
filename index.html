@@ -143,13 +143,15 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
 <div class="dlg" id="dlg" hidden>
   <form id="connForm">
     <h2>Connect your Google Sheet</h2>
-    <p class="note">Paste the Apps Script Web app URL (ends in /exec) and the ACCESS_KEY you set in Code.gs. They are saved in this browser only.</p>
-    <label class="f" for="c-url">Web app URL</label>
-    <input type="url" id="c-url" placeholder="https://script.google.com/macros/s/…/exec" required>
-    <label class="f" for="c-key">Access key</label>
-    <input type="password" id="c-key" autocomplete="off" required>
+    <p class="note">Paste the Google Sheet link (shared as "Anyone with the link can view") and the tab name. Or paste an Apps Script Web app URL (ends in /exec) with its access key. Saved in this browser only; leave empty to use the site's default sheet.</p>
+    <label class="f" for="c-url">Google Sheet link or Web app URL</label>
+    <input type="url" id="c-url" placeholder="https://docs.google.com/spreadsheets/d/…">
+    <label class="f" for="c-tab">Tab name (Google Sheet link only)</label>
+    <input type="text" id="c-tab" placeholder="data" style="width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;margin-bottom:12px">
+    <label class="f" for="c-key">Access key (Web app URL only)</label>
+    <input type="password" id="c-key" autocomplete="off">
     <div class="acts">
-      <button class="btn" type="button" id="c-clear">Disconnect</button>
+      <button class="btn" type="button" id="c-clear">Use default</button>
       <button class="btn" type="button" id="c-cancel">Cancel</button>
       <button class="btn pri" type="submit">Connect</button>
     </div>
@@ -196,14 +198,16 @@ let headers = [], col = {}, rows = [], lastRow = 0, firstLoad = true, newIds = n
 const S = {ac:'',taluka:'',locality:'',vendor:'',gender:'',age:'',from:'',to:'',hidden:new Set(),path:false,splitDay:true,sameM:50,farKm:3};
 
 /* ---------- parsing ---------- */
-function detect(h) {
+function detect(h, sample) {
+  const filled = j => (sample || []).reduce((n, r) => n + (String(r[j] ?? '').trim() ? 1 : 0), 0);
   const nh = h.map(norm), used = new Set(), c = {};
   for (const [f, name] of Object.entries(CONFIG.columns)) { const i = nh.indexOf(norm(name)); if (i >= 0) { c[f] = i; used.add(i); } }
   for (const exact of [true, false]) for (const f of ORDER) {
     if (f in c) continue;
     for (const kw of KEYS[f]) {
       const k = norm(kw);
-      const i = nh.findIndex((x, j) => !used.has(j) && x && (exact ? x === k : (' ' + x + ' ').includes(' ' + k + ' ')));
+      const hits = nh.map((x, j) => (!used.has(j) && x && (exact ? x === k : (' ' + x + ' ').includes(' ' + k + ' '))) ? j : -1).filter(j => j >= 0);
+      const i = hits.length > 1 ? hits.reduce((a, b) => filled(b) > filled(a) ? b : a) : (hits.length ? hits[0] : -1);
       if (i >= 0) { c[f] = i; used.add(i); break; }
     }
   }
@@ -379,11 +383,56 @@ function renderCheck(base) {
 /* ---------- data loading ---------- */
 const hasApps = typeof google !== 'undefined' && google.script && google.script.run;
 const store = {get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}, set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
-const conn = () => ({url: store.get('sheetUrl') || window.SHEET_CONFIG.apiUrl || '', key: store.get('sheetKey') || window.SHEET_CONFIG.accessKey || ''});
+const SC = window.SHEET_CONFIG;
+const conn = () => {
+  const u = store.get('sheetUrl');
+  if (u) return {url: u, key: store.get('sheetKey'), tab: store.get('sheetTab')};
+  if (SC.apiUrl) return {url: SC.apiUrl, key: SC.accessKey || '', tab: ''};
+  if (SC.sheetId) return {url: 'https://docs.google.com/spreadsheets/d/' + SC.sheetId + '/edit', key: '', tab: SC.sheetName || ''};
+  return {url: '', key: '', tab: ''};
+};
+/* Read a Google Sheet shared "Anyone with the link" through Google's query endpoint (JSONP; no setup needed). */
+let gvN = 0, gvCols = null;
+function gviz(id, tab, tq) {
+  return new Promise((res, rej) => {
+    const cb = '__gv' + (++gvN), s = document.createElement('script');
+    const done = () => { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); };
+    const t = setTimeout(() => { done(); rej(new Error('The Google Sheet did not answer. Check it is shared as "Anyone with the link can view" and the tab name is right.')); }, 90000);
+    window[cb] = d => { done(); if (d && d.status === 'error') rej(new Error('Google Sheet: ' + (d.errors || []).map(e => e.detailed_message || e.message).join('; '))); else res(d.table); };
+    s.onerror = () => { done(); rej(new Error('Could not reach the Google Sheet.')); };
+    s.src = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(id) + '/gviz/tq?tqx=out:json;responseHandler:' + cb +
+      '&headers=1' + (tab ? '&sheet=' + encodeURIComponent(tab) : '') + '&tq=' + encodeURIComponent(tq);
+    document.head.appendChild(s);
+  });
+}
+function gvCell(c, type) {
+  if (!c || c.v == null) return c && c.f != null ? String(c.f) : '';
+  const v = c.v;
+  if (type === 'date' || type === 'datetime') {
+    const m = String(v).match(/Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?/);
+    if (m) return m[1] + '-' + pad(+m[2] + 1) + '-' + pad(m[3]) + 'T' + pad(m[4] || 0) + ':' + pad(m[5] || 0) + ':' + pad(m[6] || 0);
+  }
+  if (type === 'timeofday' && Array.isArray(v)) return '1899-12-30T' + pad(v[0]) + ':' + pad(v[1]) + ':' + pad(v[2] || 0);
+  return c.f != null ? String(c.f) : String(v);
+}
+async function fetchSheet(id, tab, from) {
+  const hide = (SC.hideColumns || []).map(norm);
+  if (!gvCols || from <= 2) {
+    const t = await gviz(id, tab, 'select * limit 0');
+    gvCols = t.cols.map(c => ({id: c.id, label: c.label || '', type: c.type})).filter(c => !hide.includes(norm(c.label)) || !c.label);
+  }
+  const offset = Math.max(0, from - 2);
+  const t = await gviz(id, tab, 'select ' + gvCols.map(c => c.id).join(',') + (offset ? ' offset ' + offset : ''));
+  const types = t.cols.map(c => c.type);
+  const rows = (t.rows || []).map(r => r.c.map((c, j) => gvCell(c, types[j])));
+  return {headers: gvCols.map(c => c.label), rows, firstRow: offset + 2, lastRow: offset + 1 + rows.length};
+}
 async function fetchData(from) {
   if (hasApps) return new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej).getData(from));
   const c = conn();
   if (!c.url) return demoFetch(from);
+  const sm = c.url.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  if (sm) return fetchSheet(sm[1], c.tab, from);
   const r = await fetch(c.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({key: c.key, from})});
   if (!r.ok) throw new Error('The sheet link answered with error ' + r.status + '. Check the Web app URL and that access is set to "Anyone".');
   let d; try { d = await r.json(); } catch (e) { throw new Error('The sheet link did not return data. Check that the URL ends in /exec and the deployment is the latest version.'); }
@@ -398,7 +447,7 @@ async function load(full) {
     const d = await fetchData(from);
     const hdrChanged = d.headers.join('\u0001') !== headers.join('\u0001');
     if (!full && (hdrChanged || d.lastRow < lastRow)) { busy = false; return load(true); }
-    if (hdrChanged) { headers = d.headers; col = detect(headers); }
+    if (hdrChanged) { headers = d.headers; col = detect(headers, d.rows.slice(-500)); }
     const fresh = [];
     d.rows.forEach((r, i) => { if (r.some(v => String(v ?? '').trim() !== '')) fresh.push(toRec(r, d.firstRow + i)); });
     const prevLast = lastRow, prevIds = new Set(rows.map(r => r.id));
@@ -459,13 +508,14 @@ $('#fitBtn').addEventListener('click', fitVisible);
 if (!hasApps) {
   const dlg = $('#dlg'), btn = $('#connBtn'); btn.hidden = false;
   const label = () => { btn.textContent = conn().url ? 'Sheet settings' : 'Connect sheet'; };
+  $('#demo').hidden = !!conn().url || $('#demo').hidden;
   const restart = () => { headers = []; col = {}; rows = []; lastRow = 0; firstLoad = true; newIds.clear(); $('#demo').hidden = !!conn().url; label(); load(true); };
-  btn.addEventListener('click', () => { const c = conn(); $('#c-url').value = c.url; $('#c-key').value = c.key; dlg.hidden = false; $('#c-url').focus(); });
+  btn.addEventListener('click', () => { const c = conn(); $('#c-url').value = store.get('sheetUrl'); $('#c-key').value = store.get('sheetKey'); $('#c-tab').value = store.get('sheetTab'); dlg.hidden = false; $('#c-url').focus(); });
   $('#c-cancel').addEventListener('click', () => { dlg.hidden = true; });
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.hidden = true; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') dlg.hidden = true; });
-  $('#c-clear').addEventListener('click', () => { store.set('sheetUrl', ''); store.set('sheetKey', ''); dlg.hidden = true; restart(); });
-  $('#connForm').addEventListener('submit', e => { e.preventDefault(); store.set('sheetUrl', $('#c-url').value.trim()); store.set('sheetKey', $('#c-key').value); dlg.hidden = true; restart(); });
+  $('#c-clear').addEventListener('click', () => { store.set('sheetUrl', ''); store.set('sheetKey', ''); store.set('sheetTab', ''); gvCols = null; dlg.hidden = true; restart(); });
+  $('#connForm').addEventListener('submit', e => { e.preventDefault(); store.set('sheetUrl', $('#c-url').value.trim()); store.set('sheetKey', $('#c-key').value); store.set('sheetTab', $('#c-tab').value.trim()); gvCols = null; dlg.hidden = true; restart(); });
   label();
 }
 $('#reloadBtn').addEventListener('click', () => load(true));
