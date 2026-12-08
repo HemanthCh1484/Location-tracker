@@ -24,7 +24,7 @@ After changing `Code.gs`, go to **Deploy → Manage deployments → Edit → Ver
 
 ## Columns it looks for
 
-The site matches column headers by name, for example *Date, Time Stamp, AC Name, Taluka, Locality, Vendor Name, Surveyor Name, Geo Location (or Latitude + Longitude), Age Group, Gender, Occupation*. If a header isn't recognised, add it under `CONFIG.columns` near the top of the script in `index.html`, for example `surveyor: 'Name of Surveyor'`.
+The site matches column headers by name, for example *Date, Time Stamp, AC Name, Taluka, Locality, Vendor Name or Company, Surveyor Name, Geo Location or Location (or Latitude + Longitude), Age Group, Gender, Occupation*. If a header isn't recognised, add it under `CONFIG.columns` near the top of the script in `index.html`, for example `surveyor: 'Name of Surveyor'`.
 
 ## Privacy
 
