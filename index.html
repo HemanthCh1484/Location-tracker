@@ -77,6 +77,17 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
 .dlg input[type=url],.dlg input[type=password]{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;margin-bottom:12px}
 .dlg .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .btn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+.ref{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:16px}
+.ref h3{margin:0 0 8px}
+.ref input[type=text]{width:100%;font:inherit;font-size:16px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);min-height:36px}
+.ref .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+.ref .btn{min-height:34px;padding:5px 10px}
+.ref .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.refsum{font-size:13px;margin-top:8px}
+.refsum b.in{color:var(--accent)}.refsum b.out{color:var(--bad)}
+.pin{display:flex;align-items:flex-end;justify-content:center}
+.pin span{display:block;width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#111;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.picking #map{cursor:crosshair}
 .err{background:#fbd9dc;color:var(--bad);padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
 @media(max-width:760px){
   html,body{height:auto}body{display:block}
@@ -128,6 +139,24 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
     </section>
 
     <section class="pane" id="p-check">
+      <div class="ref">
+        <h3>Distance from a reference point</h3>
+        <label class="f" for="r-ll">Location (lat, long, or a Google Maps link)</label>
+        <input type="text" id="r-ll" placeholder="15.5401, 74.0601" autocomplete="off">
+        <div class="grid2" style="margin:10px 0 0">
+          <div><label class="f" for="r-km">Radius (km)</label><input type="number" id="r-km" min="0.05" step="0.5" value="2"></div>
+          <div><label class="f" for="r-name">Name (optional)</label><input type="text" id="r-name" placeholder="Location A" autocomplete="off"></div>
+        </div>
+        <div class="acts">
+          <button class="btn pri" type="button" id="r-apply">Show circle</button>
+          <button class="btn" type="button" id="r-pick">Pick on map</button>
+          <button class="btn" type="button" id="r-loc">Use locality centre</button>
+          <button class="btn" type="button" id="r-clear">Clear</button>
+        </div>
+        <label class="toggle"><input type="checkbox" id="r-fade" checked> Fade samples outside the circle</label>
+        <div id="refMsg" class="note" style="margin:4px 0 0"></div>
+        <div id="refSum" class="refsum"></div>
+      </div>
       <p class="note">For each surveyor in each locality: how far apart their samples are, and which samples look wrong. Click a row to zoom to those samples.</p>
       <div class="grid2">
         <div><label class="f" for="c-same">Same-spot radius (m)</label><input type="number" id="c-same" min="5" step="5" value="50"></div>
@@ -270,6 +299,7 @@ L.control.layers({'Streets': streets, 'Satellite': sat}, null, {position: 'topri
 L.control.scale({imperial: false}).addTo(map);
 map.createPane('paths').style.zIndex = 395;
 const pathRenderer = L.canvas({pane: 'paths'});
+const refLayer = L.layerGroup().addTo(map);
 const pathLayer = L.layerGroup().addTo(map), dotLayer = L.layerGroup().addTo(map), numLayer = L.layerGroup().addTo(map), ringLayer = L.layerGroup().addTo(map);
 let visible = [];
 
@@ -277,8 +307,11 @@ function popupHtml(rec) {
   const c = colors.get(rec.surveyor) || '#555';
   const trs = headers.map((h, i) => h ? '<tr><td>' + esc(h) + '</td><td>' + esc(pretty(rec.raw[i] ?? '')) + '</td></tr>' : '').join('');
   const g = rec.ll ? 'https://www.google.com/maps/search/?api=1&query=' + rec.ll[0] + ',' + rec.ll[1] : '';
+  let rd = '';
+  if (S.ref && rec.ll) { const d = dist(S.ref.ll, rec.ll), inn = d <= S.ref.km * 1000;
+    rd = '<tr><td><b>From ' + esc(S.ref.name || 'reference point') + '</b></td><td><b style="color:' + (inn ? 'var(--accent)' : 'var(--bad)') + '">' + fmtM(d) + (inn ? ' · inside' : ' · outside') + '</b></td></tr>'; }
   return '<div class="pop"><b class="t"><span class="dot" style="background:' + c + '"></span>' + esc(rec.surveyor) + '</b>' +
-    '<table>' + trs + '</table>' +
+    '<table>' + rd + trs + '</table>' +
     (g ? '<a href="' + g + '" target="_blank" rel="noopener">Open in Google Maps ↗</a>' : '') + '</div>';
 }
 
@@ -325,9 +358,11 @@ function render(fit) {
         icon: L.divIcon({className: 'num', iconSize: [22, 18], iconAnchor: [11, 22], html: '<span style="background:' + c + '">' + (i + 1) + '</span>'})}).addTo(numLayer));
     }
   }
+  const refM = S.ref ? S.ref.km * 1000 : 0;
   for (const r of visible) {
     if (!r.ll) continue;
-    L.circleMarker(r.ll, {radius: 6.5, color: '#fff', weight: 1.6, fillColor: colors.get(r.surveyor), fillOpacity: .95})
+    const out = S.ref && S.refFade && dist(S.ref.ll, r.ll) > refM;
+    L.circleMarker(r.ll, {radius: 6.5, color: out ? '#888' : '#fff', weight: 1.6, fillColor: colors.get(r.surveyor), fillOpacity: out ? .22 : .95, opacity: out ? .5 : 1})
       .bindPopup(() => popupHtml(r), {maxWidth: 300}).addTo(dotLayer);
     if (newIds.has(r.id)) L.marker(r.ll, {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', iconSize: [26, 26]})}).addTo(ringLayer);
   }
@@ -345,7 +380,44 @@ function render(fit) {
   $('#foot').textContent = visible.length + ' of ' + rows.length + ' samples shown' + (noLoc ? ' · ' + noLoc + ' without a valid location' : '');
 
   renderCheck(base);
+  renderRef();
   if (fit) fitVisible();
+}
+/* ---------- reference point & radius ---------- */
+function drawRef() {
+  refLayer.clearLayers();
+  if (!S.ref) return;
+  L.circle(S.ref.ll, {radius: S.ref.km * 1000, renderer: pathRenderer, color: '#111', weight: 2, dashArray: '6 5', fillColor: '#111', fillOpacity: .06, interactive: false}).addTo(refLayer);
+  L.marker(S.ref.ll, {icon: L.divIcon({className: 'pin', iconSize: [28, 30], iconAnchor: [14, 30], popupAnchor: [0, -28], html: '<span></span>'})})
+    .bindPopup('<b>' + esc(S.ref.name || 'Reference point') + '</b><br>' + S.ref.ll[0].toFixed(6) + ', ' + S.ref.ll[1].toFixed(6) + '<br>Radius ' + S.ref.km + ' km').addTo(refLayer);
+}
+function renderRef() {
+  const box = $('#refSum');
+  if (!S.ref) { box.innerHTML = ''; return; }
+  const R = S.ref.km * 1000, pts = visible.filter(r => r.ll);
+  if (!pts.length) { box.innerHTML = '<div class="empty">No samples in the current filters.</div>'; return; }
+  const by = new Map(); let inn = 0, far = 0;
+  for (const r of pts) {
+    const d = dist(S.ref.ll, r.ll), isIn = d <= R; if (isIn) inn++; far = Math.max(far, d);
+    if (!by.has(r.surveyor)) by.set(r.surveyor, {sv: r.surveyor, in: 0, out: 0, near: Infinity, far: 0});
+    const g = by.get(r.surveyor); isIn ? g.in++ : g.out++; g.near = Math.min(g.near, d); g.far = Math.max(g.far, d);
+  }
+  const list = [...by.values()].sort((a, b) => (b.out - a.out) || coll.compare(a.sv, b.sv));
+  box.innerHTML = '<p style="margin:0 0 8px"><b class="in">' + inn + ' inside</b> · <b class="out">' + (pts.length - inn) + ' outside</b> the ' + S.ref.km + ' km circle' +
+    ' (' + Math.round(inn / pts.length * 100) + '% inside). Farthest sample: ' + fmtM(far) + '.</p>' +
+    '<table><thead><tr><th>Surveyor</th><th class="r">Inside</th><th class="r">Outside</th><th class="r">Nearest</th><th class="r">Farthest</th></tr></thead><tbody>' +
+    list.map(g => '<tr data-rs="' + esc(g.sv) + '"><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:' + colors.get(g.sv) + '"></span>' + esc(g.sv) +
+      '</td><td class="r">' + g.in + '</td><td class="r"' + (g.out ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + g.out + '</td><td class="r">' + fmtM(g.near) + '</td><td class="r">' + fmtM(g.far) + '</td></tr>').join('') +
+    '</tbody></table><p class="note" style="margin-top:6px">Click a surveyor to show only their samples.</p>';
+}
+function setRef(ll, fit) {
+  const km = Math.max(0.01, +$('#r-km').value || 2);
+  S.ref = ll ? {ll, km, name: $('#r-name').value.trim()} : null;
+  store.set('refPoint', S.ref ? JSON.stringify(S.ref) : '');
+  $('#refMsg').textContent = '';
+  if (ll) $('#r-ll').value = ll[0].toFixed(6) + ', ' + ll[1].toFixed(6);
+  drawRef(); render(false);
+  if (ll && fit) map.fitBounds(L.latLng(ll).toBounds(km * 2000), {padding: [20, 20]});
 }
 function fitVisible() {
   const pts = visible.filter(r => r.ll).map(r => r.ll);
@@ -491,6 +563,41 @@ $('#t-path').addEventListener('change', e => { S.path = e.target.checked; render
 $('#t-day').addEventListener('change', e => { S.splitDay = e.target.checked; render(false); });
 $('#c-same').addEventListener('change', e => { S.sameM = Math.max(1, +e.target.value || 50); render(false); });
 $('#c-far').addEventListener('change', e => { S.farKm = Math.max(0.1, +e.target.value || 3); render(false); });
+S.refFade = true;
+$('#r-apply').addEventListener('click', () => {
+  const ll = parseLL($('#r-ll').value);
+  if (!ll) { $('#refMsg').textContent = 'Enter a location like 15.5401, 74.0601, or paste a Google Maps link that shows the coordinates.'; return; }
+  setRef(ll, true);
+});
+$('#r-ll').addEventListener('keydown', e => { if (e.key === 'Enter') $('#r-apply').click(); });
+$('#r-km').addEventListener('change', () => { if (S.ref) setRef(S.ref.ll, true); });
+$('#r-name').addEventListener('change', () => { if (S.ref) setRef(S.ref.ll, false); });
+$('#r-fade').addEventListener('change', e => { S.refFade = e.target.checked; render(false); });
+$('#r-clear').addEventListener('click', () => { $('#r-ll').value = ''; setRef(null); });
+let picking = false;
+$('#r-pick').addEventListener('click', () => {
+  picking = !picking; document.body.classList.toggle('picking', picking); $('#r-pick').classList.toggle('on', picking);
+  $('#refMsg').textContent = picking ? 'Click anywhere on the map to place the reference point.' : '';
+  if (picking && window.innerWidth <= 760) $('#map').scrollIntoView({behavior: 'smooth'});
+});
+map.on('click', e => {
+  if (!picking) return;
+  picking = false; document.body.classList.remove('picking'); $('#r-pick').classList.remove('on');
+  setRef([e.latlng.lat, e.latlng.lng], false);
+});
+$('#r-loc').addEventListener('click', () => {
+  if (!S.locality) { $('#refMsg').textContent = 'First choose a Locality in the Filters tab.'; return; }
+  const pts = rows.filter(r => r.ll && r.locality === S.locality && (!S.ac || r.ac === S.ac)).map(r => r.ll);
+  if (!pts.length) { $('#refMsg').textContent = 'No samples with a location in this locality.'; return; }
+  if (!$('#r-name').value.trim()) $('#r-name').value = S.locality + ' centre';
+  setRef([median(pts.map(p => p[0])), median(pts.map(p => p[1]))], true);
+});
+$('#refSum').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-rs]'); if (!tr) return;
+  rows.forEach(r => S.hidden.add(r.surveyor)); S.hidden.delete(tr.dataset.rs); render(true);
+});
+try { const saved = JSON.parse(store.get('refPoint') || 'null');
+  if (saved && Array.isArray(saved.ll)) { S.ref = saved; $('#r-ll').value = saved.ll[0].toFixed(6) + ', ' + saved.ll[1].toFixed(6); $('#r-km').value = saved.km; $('#r-name').value = saved.name || ''; drawRef(); } } catch (e) {}
 $('#resetBtn').addEventListener('click', () => { FKEYS.forEach(k => S[k] = ''); S.from = S.to = ''; $('#f-from').value = $('#f-to').value = ''; S.hidden.clear(); render(true); });
 $('#allBtn').addEventListener('click', () => { S.hidden.clear(); render(false); });
 $('#noneBtn').addEventListener('click', () => { rows.forEach(r => S.hidden.add(r.surveyor)); render(false); });
