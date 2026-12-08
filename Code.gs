@@ -14,10 +14,10 @@
  *    (or into config.js in the GitHub repo).
  */
 
-const SHEET_NAME = '';      // e.g. 'Form Responses 1'. Leave '' to use the first tab.
+const SHEET_NAME = 'Data';      // e.g. 'Form Responses 1'. Leave '' to use the first tab.
 const HEADER_ROW = 1;       // row number that holds the column names
-const SPREADSHEET_ID = '';  // leave '' when this script is opened from the sheet itself
-const ACCESS_KEY = 'change-this-key';  // the website must send this same key to read the data. Use a long random value.
+const SPREADSHEET_ID = 'https://docs.google.com/spreadsheets/d/1mlKxfDEOobqNwMvbBpZ_K2ivqUzC9CzQvXsAOsahNMY/edit?gid=0#gid=0';  // leave '' when this script is opened from the sheet itself
+const ACCESS_KEY = 'dHRFam8rgP5Mw2WINJdi3ipO';  // the website must send this same key to read the data. Use a long random value.
 
 function doGet(e) {
   return HtmlService.createHtmlOutputFromFile('Index')
