@@ -300,6 +300,9 @@ L.control.scale({imperial: false}).addTo(map);
 map.createPane('paths').style.zIndex = 395;
 const pathRenderer = L.canvas({pane: 'paths'});
 const refLayer = L.layerGroup().addTo(map);
+let openId = null, rerendering = false; const markerById = new Map();
+map.on('popupopen', e => { const s = e.popup._source; openId = s && s._recId != null ? s._recId : null; });
+map.on('popupclose', () => { if (!rerendering) openId = null; });
 const pathLayer = L.layerGroup().addTo(map), dotLayer = L.layerGroup().addTo(map), numLayer = L.layerGroup().addTo(map), ringLayer = L.layerGroup().addTo(map);
 let visible = [];
 
@@ -349,6 +352,7 @@ function render(fit) {
   colors = new Map(names.map((n, i) => [n, colorOf(i)]));
   visible = base.filter(r => !S.hidden.has(r.surveyor));
 
+  rerendering = true; markerById.clear();
   pathLayer.clearLayers(); dotLayer.clearLayers(); numLayer.clearLayers(); ringLayer.clearLayers();
   const km = new Map();
   if (S.path) {
@@ -368,6 +372,7 @@ function render(fit) {
     const out = S.ref && S.refFade && dist(S.ref.ll, r.ll) > refM;
     L.circleMarker(r.ll, {radius: 6.5, color: out ? '#888' : '#fff', weight: 1.6, fillColor: colors.get(r.surveyor), fillOpacity: out ? .22 : .95, opacity: out ? .5 : 1})
       .bindPopup(() => popupHtml(r), {maxWidth: 300}).addTo(dotLayer);
+    dotLayer.getLayers().slice(-1)[0]._recId = r.id; markerById.set(r.id, dotLayer.getLayers().slice(-1)[0]);
     if (newIds.has(r.id)) L.marker(r.ll, {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', iconSize: [26, 26]})}).addTo(ringLayer);
   }
 
@@ -385,6 +390,8 @@ function render(fit) {
 
   renderCheck(base);
   renderRef();
+  rerendering = false;
+  if (openId != null && markerById.has(openId)) markerById.get(openId).openPopup();   // keep an open pop-up open across refreshes
   if (fit) fitVisible();
 }
 /* ---------- reference point & radius ---------- */
@@ -532,6 +539,14 @@ async function load(full) {
       if (rec.ll || (col.surveyor != null && String(r[col.surveyor] ?? '').trim())) fresh.push(rec);   // skip empty/formula-only rows
     });
     const prevLast = lastRow, prevIds = new Set(rows.map(r => r.id));
+    const sigOf = list => list.map(r => r.id + '\u0002' + r.raw.join('\u0001')).join('\n');
+    const oldPart = sigOf((full || !prevLast) ? rows : rows.filter(r => r.id >= d.firstRow));
+    const unchanged = !firstLoad && !hdrChanged && oldPart === sigOf(fresh);
+    if (unchanged) {   // nothing new: don't redraw the map (keeps pop-ups and the view as they are)
+      busy = false; $('#live').className = 'live';
+      $('#stat').textContent = rows.length + ' samples · checked ' + new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+      return;
+    }
     rows = (full || !prevLast) ? fresh : rows.filter(r => r.id < d.firstRow).concat(fresh);
     lastRow = rows.reduce((m, r) => Math.max(m, r.id), 0);
     const added = firstLoad ? [] : rows.filter(r => !prevIds.has(r.id) && r.id > prevLast);
