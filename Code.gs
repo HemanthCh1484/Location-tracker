@@ -14,11 +14,11 @@
  *    (or into config.js in the GitHub repo).
  */
 
-const SHEET_NAME = 'data';  // the tab that holds the samples (capital letters don't matter)
+const SHEET_NAME = 'Data';  // the tab that holds the samples (capital letters don't matter)
 const HEADER_ROW = 1;       // row number that holds the column names
-const SPREADSHEET_ID = '1mlKxfDEOobqNwMvbBpZ_K2ivqUzC9CzQvXsAOsahNMY';  // sheet ID or full sheet link
+const SPREADSHEET_ID = '1ekKXEf34NlZQeQz1Op6bKwGPttWoZsVmoJN0l4553vA';  // sheet ID or full sheet link
 // Columns never sent to the website (exact header names). Add more if needed.
-const HIDE_COLUMNS = ['Surveyor Mobile', 'Device ID'];
+const HIDE_COLUMNS = ['Surveyor Mobile', 'Device ID', 'Respondent Name', 'Respondent Mobile Number'];
 // Set the real key ONLY in the Apps Script editor, never in this GitHub file (the repo is public).
 const ACCESS_KEY = 'PASTE-YOUR-KEY-IN-APPS-SCRIPT-ONLY';
 
