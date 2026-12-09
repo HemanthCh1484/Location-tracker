@@ -305,7 +305,11 @@ let visible = [];
 
 function popupHtml(rec) {
   const c = colors.get(rec.surveyor) || '#555';
-  const trs = headers.map((h, i) => h ? '<tr><td>' + esc(h) + '</td><td>' + esc(pretty(rec.raw[i] ?? '')) + '</td></tr>' : '').join('');
+  // Pop-up shows only these fields
+  const when = rec.t ? pad(rec.t.getDate()) + '-' + pad(rec.t.getMonth() + 1) + '-' + rec.t.getFullYear() + ', ' +
+    rec.t.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true}) : '';
+  const trs = [['Date & time', when], ['Vendor', rec.vendor], ['Surveyor', rec.surveyor], ['Taluka', rec.taluka], ['Locality', rec.locality]]
+    .map(([k, v]) => '<tr><td>' + k + '</td><td>' + esc(v || '—') + '</td></tr>').join('');
   const g = rec.ll ? 'https://www.google.com/maps/search/?api=1&query=' + rec.ll[0] + ',' + rec.ll[1] : '';
   let rd = '';
   if (S.ref && rec.ll) { const d = dist(S.ref.ll, rec.ll), inn = d <= S.ref.km * 1000;
