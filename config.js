@@ -2,6 +2,8 @@
 window.SHEET_CONFIG = {
   sheetId: '1ekKXEf34NlZQeQz1Op6bKwGPttWoZsVmoJN0l4553vA',
   sheetName: 'Data',
+  // Google Maps API key (restricted to https://hemanthch1484.github.io/*). Leave '' to use the free OpenStreetMap/Esri maps.
+  googleMapsKey: '',
   hideColumns: ['Surveyor Mobile', 'Device ID', 'Respondent Name', 'Respondent Mobile Number'],   // never downloaded or shown
 
   // Optional, more private alternative: an Apps Script Web app (see Code.gs). If set, it is used instead.

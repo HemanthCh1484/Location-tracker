@@ -6,7 +6,7 @@
 <title>Survey Sample Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script>window.SHEET_CONFIG = window.SHEET_CONFIG || {};</script>
-<script src="config.js?v=20261209"></script>
+<script src="config.js?v=20261210"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <style>
 :root{--bg:#f3f5f2;--panel:#fff;--ink:#17201b;--mute:#5b665f;--line:#dde2dc;--accent:#0f6b4f;--warn:#a84f06;--bad:#bf1f2a;--soft:#eef3ef}
@@ -295,7 +295,34 @@ const sat = L.layerGroup([
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 22, maxNativeZoom: 19, attribution: 'Imagery © Esri'}),
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom: 22, maxNativeZoom: 19})
 ]);
-L.control.layers({'Streets': streets, 'Satellite': sat}, null, {position: 'topright'}).addTo(map);
+const layersCtl = L.control.layers({'Streets (OpenStreetMap)': streets, 'Satellite (Esri)': sat}, null, {position: 'topright'}).addTo(map);
+/* Google Maps base layers: used when config.js has googleMapsKey */
+(function () {
+  const key = (window.SHEET_CONFIG || {}).googleMapsKey;
+  if (!key) return;
+  const load = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });
+  let gLayers = [];
+  window.gm_authFailure = () => {   // Google calls this when the key is wrong or not allowed for this site
+    gLayers.forEach(l => { if (map.hasLayer(l)) map.removeLayer(l); layersCtl.removeLayer(l); });
+    if (!map.hasLayer(streets) && !map.hasLayer(sat)) streets.addTo(map);
+    const eb = document.querySelector('#errBox'); if (eb && !document.querySelector('#gmErr')) eb.insertAdjacentHTML('beforebegin', '<div class="err" id="gmErr">Google Maps refused the API key, so the free map is shown instead. Check the key and that it allows this website.</div>');
+  };
+  new Promise((res, rej) => { window.__gmReady = res; load('https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&loading=async&callback=__gmReady').catch(rej); })
+    .then(() => load('https://cdn.jsdelivr.net/npm/leaflet.gridlayer.googlemutant@0.15.0/dist/Leaflet.GoogleMutant.js'))
+    .then(() => {
+      const road = L.gridLayer.googleMutant({type: 'roadmap', maxZoom: 22});
+      const hyb = L.gridLayer.googleMutant({type: 'hybrid', maxZoom: 22});
+      gLayers = [road, hyb];
+      layersCtl.addBaseLayer(road, 'Google Maps');
+      layersCtl.addBaseLayer(hyb, 'Google Satellite');
+      let want = 'road'; try { want = localStorage.getItem('baseLayer') || 'road'; } catch (e) {}
+      const pick = {road, hyb, osm: streets, esri: sat}[want] || road;
+      [streets, sat].forEach(l => { if (map.hasLayer(l) && l !== pick) map.removeLayer(l); });
+      if (!map.hasLayer(pick)) pick.addTo(map);
+      map.on('baselayerchange', e => { const n = e.layer === road ? 'road' : e.layer === hyb ? 'hyb' : e.layer === sat ? 'esri' : 'osm'; try { localStorage.setItem('baseLayer', n); } catch (er) {} });
+    })
+    .catch(err => console.warn('Google Maps not loaded:', err));
+})();
 L.control.scale({imperial: false}).addTo(map);
 map.createPane('paths').style.zIndex = 395;
 const pathRenderer = L.canvas({pane: 'paths'});
