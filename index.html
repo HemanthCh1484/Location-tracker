@@ -118,21 +118,24 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
     <section class="pane on" id="p-filter">
       <div id="errBox"></div>
       <div class="grid2">
-        <div class="fw" data-k="ac"><label class="f" for="f-ac">AC</label><select id="f-ac" data-k="ac"></select></div>
+        <div class="fw" data-k="ac"><label class="f" for="f-ac">AC name</label><select id="f-ac" data-k="ac"></select></div>
+        <div class="fw" data-k="vendor"><label class="f" for="f-vendor">Vendor / Company</label><select id="f-vendor" data-k="vendor"></select></div>
         <div class="fw" data-k="taluka"><label class="f" for="f-taluka">Taluka</label><select id="f-taluka" data-k="taluka"></select></div>
         <div class="fw" data-k="locality"><label class="f" for="f-locality">Locality</label><select id="f-locality" data-k="locality"></select></div>
-        <div class="fw" data-k="vendor"><label class="f" for="f-vendor">Vendor / Company</label><select id="f-vendor" data-k="vendor"></select></div>
         <div><label class="f" for="f-from">From date</label><input type="date" id="f-from"></div>
         <div><label class="f" for="f-to">To date</label><input type="date" id="f-to"></div>
         <div class="fw" data-k="gender"><label class="f" for="f-gender">Gender</label><select id="f-gender" data-k="gender"></select></div>
         <div class="fw" data-k="age"><label class="f" for="f-age">Age group</label><select id="f-age" data-k="age"></select></div>
       </div>
-      <label class="toggle"><input type="checkbox" id="t-path"> Connect each surveyor's samples with a line</label>
-      <p class="sub">Joined in time order and numbered 1, 2, 3… Tip: press "Only" next to a surveyor to see just their route.</p>
+      <div class="grid2" style="margin-top:4px">
+        <div><label class="f" for="t-color">Colour dots by</label><select id="t-color"><option value="surveyor">Surveyor</option><option value="locality">Locality</option></select></div>
+        <div><label class="f" for="t-path">Connect samples with a line</label><select id="t-path"><option value="">No lines</option><option value="surveyor">Each surveyor separately</option><option value="all">All samples in time order</option></select></div>
+      </div>
+      <p class="sub" id="pathNote" style="margin:0 0 4px">Lines are numbered 1, 2, 3… in the order the samples were taken. "All samples" joins every sample shown (for example a whole AC) in one sequence.</p>
       <label class="toggle"><input type="checkbox" id="t-day" checked> Separate line for each day</label>
       <button class="lk" id="resetBtn" type="button" style="padding-left:0">Reset all filters</button>
 
-      <h3><span>Surveyors <span id="svCount" style="color:var(--mute);font-weight:600"></span></span>
+      <h3><span><span id="legTitle">Surveyors</span> <span id="svCount" style="color:var(--mute);font-weight:600"></span></span>
         <span><button class="lk" id="allBtn" type="button">Show all</button><button class="lk" id="noneBtn" type="button">Hide all</button></span></h3>
       <div id="svList"></div>
       <div class="foot" id="foot"></div>
@@ -164,6 +167,12 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
       </div>
       <p class="note"><span class="flag f-same">Same spot</span> 3+ samples all inside the radius &nbsp;<span class="flag f-far">Far</span> samples away from the locality's centre &nbsp;<span class="flag f-dup">Repeat</span> identical coordinates</p>
       <div id="checkBox"></div>
+      <div class="ref" style="margin:18px 0 0">
+        <h3>Different localities at the same place</h3>
+        <p class="note" style="margin:0 0 8px">Pairs of localities whose sample centres are close together, which can mean surveyors entered different localities but did the samples in the same place. It uses the samples in the current filters, so choose an AC first. Click a pair to see just those two localities, coloured by locality.</p>
+        <div style="max-width:200px"><label class="f" for="c-ov">Centres closer than (m)</label><input type="number" id="c-ov" min="20" step="50" value="500"></div>
+        <div id="ovBox" style="margin-top:10px"></div>
+      </div>
     </section>
   </aside>
   <div id="map"></div>
@@ -224,7 +233,7 @@ const dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.
 const colorOf = i => i < PALETTE.length ? PALETTE[i] : 'hsl(' + Math.round((i * 137.5) % 360) + ',70%,45%)';
 
 let headers = [], col = {}, rows = [], lastRow = 0, firstLoad = true, newIds = new Map(), colors = new Map();
-const S = {ac:'',taluka:'',locality:'',vendor:'',gender:'',age:'',from:'',to:'',hidden:new Set(),path:false,splitDay:true,sameM:50,farKm:3};
+const S = {ac:'',taluka:'',locality:'',vendor:'',gender:'',age:'',from:'',to:'',hidden:new Set(),path:'',colorBy:'surveyor',overlapM:500,splitDay:true,sameM:50,farKm:3};
 
 /* ---------- parsing ---------- */
 function detect(h, sample) {
@@ -334,7 +343,7 @@ const pathLayer = L.layerGroup().addTo(map), dotLayer = L.layerGroup().addTo(map
 let visible = [];
 
 function popupHtml(rec) {
-  const c = colors.get(rec.surveyor) || '#555';
+  const c = colorFor(rec);
   // Pop-up shows only these fields
   const when = rec.t ? pad(rec.t.getDate()) + '-' + pad(rec.t.getMonth() + 1) + '-' + rec.t.getFullYear() + ', ' +
     rec.t.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true}) : '';
@@ -366,48 +375,55 @@ function buildSelects() {
     sel.value = S[k];
   }
 }
-function groupsOf(list) {   // surveyor (+day) → sorted points
+const keyOf = r => (S.colorBy === 'locality' ? (r.locality || '(no locality)') : r.surveyor);
+let svColors = new Map();
+const colorFor = r => colors.get(keyOf(r)) || '#555';
+function groupsOf(list) {   // surveyor or whole set (+day) → points in time order
   const g = new Map();
-  for (const r of list) { if (!r.ll) continue; const key = r.surveyor + (S.splitDay ? '|' + r.day : ''); if (!g.has(key)) g.set(key, []); g.get(key).push(r); }
+  for (const r of list) { if (!r.ll) continue; const key = (S.path === 'all' ? 'all' : r.surveyor) + (S.splitDay ? '|' + r.day : ''); if (!g.has(key)) g.set(key, []); g.get(key).push(r); }
   for (const a of g.values()) a.sort((x, y) => ((x.t ? x.t.getTime() : 0) - (y.t ? y.t.getTime() : 0)) || x.id - y.id);
   return g;
 }
 function render(fit) {
   buildSelects();
   const base = rows.filter(r => pass(r));
-  const names = [...new Set(base.map(r => r.surveyor))].sort(coll.compare);
+  const names = [...new Set(base.map(keyOf))].sort(coll.compare);
   colors = new Map(names.map((n, i) => [n, colorOf(i)]));
-  visible = base.filter(r => !S.hidden.has(r.surveyor));
+  svColors = S.colorBy === 'surveyor' ? colors : new Map([...new Set(base.map(r => r.surveyor))].sort(coll.compare).map((n, i) => [n, colorOf(i)]));
+  visible = base.filter(r => !S.hidden.has(keyOf(r)));
 
   rerendering = true; markerById.clear();
   pathLayer.clearLayers(); dotLayer.clearLayers(); numLayer.clearLayers(); ringLayer.clearLayers();
   const km = new Map();
   if (S.path) {
-    const g = groupsOf(visible), showNums = visible.length <= 600;
+    const g = groupsOf(visible), showNums = visible.length <= 1500;
     for (const pts of g.values()) {
-      const c = colors.get(pts[0].surveyor);
-      if (pts.length > 1) L.polyline(pts.map(p => p.ll), {renderer: pathRenderer, color: c, weight: 3, opacity: .85}).addTo(pathLayer);
+      const lineC = S.path === 'all' ? '#1f2a24' : (svColors.get(pts[0].surveyor) || '#555');
+      if (pts.length > 1) L.polyline(pts.map(p => p.ll), {renderer: pathRenderer, color: lineC, weight: S.path === 'all' ? 2.5 : 3, opacity: S.path === 'all' ? .7 : .85}).addTo(pathLayer);
       let d = 0; for (let i = 1; i < pts.length; i++) d += dist(pts[i - 1].ll, pts[i].ll);
-      km.set(pts[0].surveyor, (km.get(pts[0].surveyor) || 0) + d);
+      const kk = S.path === 'all' ? '__all' : pts[0].surveyor; km.set(kk, (km.get(kk) || 0) + d);
       if (showNums) pts.forEach((p, i) => L.marker(p.ll, {interactive: false, keyboard: false,
-        icon: L.divIcon({className: 'num', iconSize: [22, 18], iconAnchor: [11, 22], html: '<span style="background:' + c + '">' + (i + 1) + '</span>'})}).addTo(numLayer));
+        icon: L.divIcon({className: 'num', iconSize: [26, 18], iconAnchor: [13, 22], html: '<span style="background:' + colorFor(p) + '">' + (i + 1) + '</span>'})}).addTo(numLayer));
     }
   }
   const refM = S.ref ? S.ref.km * 1000 : 0;
   for (const r of visible) {
     if (!r.ll) continue;
     const out = S.ref && S.refFade && dist(S.ref.ll, r.ll) > refM;
-    L.circleMarker(r.ll, {radius: 6.5, color: out ? '#888' : '#fff', weight: 1.6, fillColor: colors.get(r.surveyor), fillOpacity: out ? .22 : .95, opacity: out ? .5 : 1})
+    L.circleMarker(r.ll, {radius: 6.5, color: out ? '#888' : '#fff', weight: 1.6, fillColor: colorFor(r), fillOpacity: out ? .22 : .95, opacity: out ? .5 : 1})
       .bindPopup(() => popupHtml(r), {maxWidth: 300}).addTo(dotLayer);
     dotLayer.getLayers().slice(-1)[0]._recId = r.id; markerById.set(r.id, dotLayer.getLayers().slice(-1)[0]);
     if (newIds.has(r.id)) L.marker(r.ll, {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', iconSize: [26, 26]})}).addTo(ringLayer);
   }
 
-  // surveyor list
-  const cnt = new Map(); base.forEach(r => cnt.set(r.surveyor, (cnt.get(r.surveyor) || 0) + 1));
+  // legend: surveyors or localities
+  const cnt = new Map(); base.forEach(r => { const k = keyOf(r); cnt.set(k, (cnt.get(k) || 0) + 1); });
+  $('#legTitle').textContent = S.colorBy === 'locality' ? 'Localities' : 'Surveyors';
   $('#svCount').textContent = '(' + names.length + ')';
+  $('#pathNote').textContent = S.path === 'all' && km.has('__all') ? 'All ' + visible.filter(r => r.ll).length + ' samples joined in the order they were taken · route ' + fmtM(km.get('__all')) + '. Number colours = ' + (S.colorBy === 'locality' ? 'locality' : 'surveyor') + '.' :
+    'Lines are numbered 1, 2, 3… in the order the samples were taken. "All samples" joins every sample shown (for example a whole AC) in one sequence.';
   $('#svList').innerHTML = names.length ? names.map(n => {
-    const on = !S.hidden.has(n), extra = S.path && on && km.has(n) ? '<span class="km">Route ' + fmtM(km.get(n)) + '</span>' : '';
+    const on = !S.hidden.has(n), extra = S.path === 'surveyor' && S.colorBy === 'surveyor' && on && km.has(n) ? '<span class="km">Route ' + fmtM(km.get(n)) + '</span>' : '';
     return '<div class="sv"><input type="checkbox" data-sv="' + esc(n) + '"' + (on ? ' checked' : '') + ' aria-label="Show ' + esc(n) + '">' +
       '<span class="dot" style="background:' + colors.get(n) + '"></span><span class="nm" title="' + esc(n) + '">' + esc(n) + extra + '</span>' +
       '<span class="n">' + cnt.get(n) + '</span><button class="only" type="button" data-only="' + esc(n) + '">Only</button></div>';
@@ -444,7 +460,7 @@ function renderRef() {
   box.innerHTML = '<p style="margin:0 0 8px"><b class="in">' + inn + ' inside</b> · <b class="out">' + (pts.length - inn) + ' outside</b> the ' + S.ref.km + ' km circle' +
     ' (' + Math.round(inn / pts.length * 100) + '% inside). Farthest sample: ' + fmtM(far) + '.</p>' +
     '<table><thead><tr><th>Surveyor</th><th class="r">Inside</th><th class="r">Outside</th><th class="r">Nearest</th><th class="r">Farthest</th></tr></thead><tbody>' +
-    list.map(g => '<tr data-rs="' + esc(g.sv) + '"><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:' + colors.get(g.sv) + '"></span>' + esc(g.sv) +
+    list.map(g => '<tr data-rs="' + esc(g.sv) + '"><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:' + (svColors.get(g.sv) || '#555') + '"></span>' + esc(g.sv) +
       '</td><td class="r">' + g.in + '</td><td class="r"' + (g.out ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + g.out + '</td><td class="r">' + fmtM(g.near) + '</td><td class="r">' + fmtM(g.far) + '</td></tr>').join('') +
     '</tbody></table><p class="note" style="margin-top:6px">Click a surveyor to show only their samples.</p>';
 }
@@ -483,11 +499,38 @@ function renderCheck(base) {
   const bad = checkGroups.filter(x => x.bad).length;
   const badge = $('#flagBadge'); badge.hidden = !bad; badge.textContent = bad;
   $('#checkBox').innerHTML = checkGroups.length ? '<table><thead><tr><th>Surveyor · Locality</th><th class="r">Samples</th><th class="r">Spread</th><th>Check</th></tr></thead><tbody>' +
-    checkGroups.map((x, i) => '<tr data-g="' + i + '"><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:' + colors.get(x.sv) + '"></span>' +
+    checkGroups.map((x, i) => '<tr data-g="' + i + '"><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:' + (svColors.get(x.sv) || '#555') + '"></span>' +
       esc(x.sv) + '<br><span style="color:var(--mute)">' + esc(x.loc) + '</span></td><td class="r">' + x.n + '</td><td class="r">' + fmtM(x.spread) + '</td><td>' +
       (x.same ? '<span class="flag f-same">Same spot</span>' : '') + (x.far ? '<span class="flag f-far">' + x.far + ' far</span>' : '') +
       (x.dup ? '<span class="flag f-dup">' + x.dup + ' repeat</span>' : '') + (x.bad ? '' : '<span class="flag f-ok">OK</span>') + '</td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No samples with a location in the current view.</div>';
+  renderOverlap();
+}
+let ovPairs = [];
+function renderOverlap() {
+  const L2 = new Map();
+  visible.forEach(r => { if (!r.ll) return; const k = r.ac + '|' + (r.locality || '(no locality)');
+    if (!L2.has(k)) L2.set(k, {k, ac: r.ac, loc: r.locality || '(no locality)', pts: [], sv: new Set()}); const o = L2.get(k); o.pts.push(r.ll); o.sv.add(r.surveyor); });
+  const locs = [...L2.values()];
+  locs.forEach(o => { o.c = [median(o.pts.map(p => p[0])), median(o.pts.map(p => p[1]))]; });
+  ovPairs = [];
+  for (let i = 0; i < locs.length; i++) for (let j = i + 1; j < locs.length; j++) {
+    const a = locs[i], b = locs[j], d = dist(a.c, b.c);
+    if (d <= S.overlapM) {
+      const near = a.pts.filter(p => dist(p, b.c) <= S.overlapM).length + b.pts.filter(p => dist(p, a.c) <= S.overlapM).length;
+      ovPairs.push({a, b, d, near, n: a.pts.length + b.pts.length});
+    }
+  }
+  ovPairs.sort((x, y) => x.d - y.d);
+  const box = $('#ovBox');
+  if (locs.length < 2) { box.innerHTML = '<div class="empty">Need at least two localities in the current filters.</div>'; return; }
+  if (!ovPairs.length) { box.innerHTML = '<div class="empty">No localities have centres within ' + fmtM(S.overlapM) + ' of each other.</div>'; return; }
+  const svs = o => [...o.sv].sort(coll.compare).join(', ');
+  box.innerHTML = '<p style="margin:0 0 6px;font-size:13px"><b class="out" style="color:var(--bad)">' + ovPairs.length + ' pair' + (ovPairs.length > 1 ? 's' : '') + '</b> of localities within ' + fmtM(S.overlapM) + '.</p>' +
+    '<table><thead><tr><th>Locality pair · surveyors</th><th class="r">Apart</th><th class="r">Samples</th></tr></thead><tbody>' +
+    ovPairs.slice(0, 150).map((x, i) => '<tr data-ov="' + i + '"><td><b>' + esc(x.a.loc) + '</b> <span style="color:var(--mute)">(' + esc(svs(x.a)) + ')</span><br><b>' + esc(x.b.loc) +
+      '</b> <span style="color:var(--mute)">(' + esc(svs(x.b)) + ')</span></td><td class="r">' + fmtM(x.d) + '</td><td class="r">' + x.a.pts.length + ' + ' + x.b.pts.length + '</td></tr>').join('') +
+    '</tbody></table>' + (ovPairs.length > 150 ? '<p class="note">Showing the closest 150 pairs.</p>' : '');
 }
 
 /* ---------- data loading ---------- */
@@ -605,7 +648,19 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 for (const k of FKEYS) $('#f-' + k).addEventListener('change', e => { S[k] = e.target.value; S.hidden.clear(); render(true); });
 $('#f-from').addEventListener('change', e => { S.from = e.target.value; render(true); });
 $('#f-to').addEventListener('change', e => { S.to = e.target.value; render(true); });
-$('#t-path').addEventListener('change', e => { S.path = e.target.checked; render(false); });
+$('#t-path').addEventListener('change', e => { S.path = e.target.value; render(false); });
+$('#c-ov').addEventListener('change', e => { S.overlapM = Math.max(10, +e.target.value || 500); render(false); });
+$('#ovBox').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-ov]'); if (!tr) return;
+  const x = ovPairs[+tr.dataset.ov]; if (!x) return;
+  S.colorBy = 'locality'; $('#t-color').value = 'locality';
+  S.hidden.clear(); rows.forEach(r => S.hidden.add(keyOf(r))); S.hidden.delete(x.a.loc); S.hidden.delete(x.b.loc);
+  render(false);
+  map.fitBounds(x.a.pts.concat(x.b.pts), {padding: [40, 40], maxZoom: 19});
+  if (window.innerWidth <= 760) $('#map').scrollIntoView({behavior: 'smooth'});
+});
+$('#t-color').addEventListener('change', e => { S.colorBy = e.target.value; S.hidden.clear(); render(false); });
+function showOnlySurveyor(n) { if (S.colorBy !== 'surveyor') { S.colorBy = 'surveyor'; $('#t-color').value = 'surveyor'; } S.hidden.clear(); rows.forEach(r => S.hidden.add(r.surveyor)); S.hidden.delete(n); render(true); }
 $('#t-day').addEventListener('change', e => { S.splitDay = e.target.checked; render(false); });
 $('#c-same').addEventListener('change', e => { S.sameM = Math.max(1, +e.target.value || 50); render(false); });
 $('#c-far').addEventListener('change', e => { S.farKm = Math.max(0.1, +e.target.value || 3); render(false); });
@@ -640,17 +695,17 @@ $('#r-loc').addEventListener('click', () => {
 });
 $('#refSum').addEventListener('click', e => {
   const tr = e.target.closest('tr[data-rs]'); if (!tr) return;
-  rows.forEach(r => S.hidden.add(r.surveyor)); S.hidden.delete(tr.dataset.rs); render(true);
+  showOnlySurveyor(tr.dataset.rs);
 });
 try { const saved = JSON.parse(store.get('refPoint') || 'null');
   if (saved && Array.isArray(saved.ll)) { S.ref = saved; $('#r-ll').value = saved.ll[0].toFixed(6) + ', ' + saved.ll[1].toFixed(6); $('#r-km').value = saved.km; $('#r-name').value = saved.name || ''; drawRef(); } } catch (e) {}
 $('#resetBtn').addEventListener('click', () => { FKEYS.forEach(k => S[k] = ''); S.from = S.to = ''; $('#f-from').value = $('#f-to').value = ''; S.hidden.clear(); render(true); });
 $('#allBtn').addEventListener('click', () => { S.hidden.clear(); render(false); });
-$('#noneBtn').addEventListener('click', () => { rows.forEach(r => S.hidden.add(r.surveyor)); render(false); });
+$('#noneBtn').addEventListener('click', () => { rows.forEach(r => S.hidden.add(keyOf(r))); render(false); });
 $('#svList').addEventListener('change', e => { const n = e.target.dataset.sv; if (n == null) return; e.target.checked ? S.hidden.delete(n) : S.hidden.add(n); render(false); });
 $('#svList').addEventListener('click', e => {
   const n = e.target.dataset.only; if (n == null) return;
-  rows.forEach(r => S.hidden.add(r.surveyor)); S.hidden.delete(n); render(true);
+  rows.forEach(r => S.hidden.add(keyOf(r))); S.hidden.delete(n); render(true);
 });
 $('#checkBox').addEventListener('click', e => {
   const tr = e.target.closest('tr[data-g]'); if (!tr) return;
