@@ -88,6 +88,9 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
 .pin{display:flex;align-items:flex-end;justify-content:center}
 .pin span{display:block;width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#111;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
 .picking #map{cursor:crosshair}
+.cltip{font:600 12.5px/1.45 'Public Sans',sans-serif}.cltip b{display:block;font-size:13.5px;margin-bottom:2px}
+.clsum{font-size:13px;margin:4px 0 0}.clsum b{color:#c2185b}
+.dl{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
 .err{background:#fbd9dc;color:var(--bad);padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
 @media(max-width:760px){
   html,body{height:auto}body{display:block}
@@ -133,12 +136,21 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
       </div>
       <p class="sub" id="pathNote" style="margin:0 0 4px">Lines are numbered 1, 2, 3… in the order the samples were taken. "All samples" joins every sample shown (for example a whole AC) in one sequence.</p>
       <label class="toggle"><input type="checkbox" id="t-day" checked> Separate line for each day</label>
+      <div class="grid2" style="margin:8px 0 0;align-items:end">
+        <label class="toggle" style="padding:0 0 8px"><input type="checkbox" id="t-cl"> Show clusters</label>
+        <div><label class="f" for="t-clm">Cluster radius (m)</label><input type="number" id="t-clm" min="1" max="500" step="1" value="5"></div>
+      </div>
+      <p class="sub" style="margin:0" id="clNote">Samples within the radius of each other form a cluster; linked clusters merge. Numbered per AC.</p>
       <button class="lk" id="resetBtn" type="button" style="padding-left:0">Reset all filters</button>
 
       <h3><span><span id="legTitle">Surveyors</span> <span id="svCount" style="color:var(--mute);font-weight:600"></span></span>
         <span><button class="lk" id="allBtn" type="button">Show all</button><button class="lk" id="noneBtn" type="button">Hide all</button></span></h3>
       <div id="svList"></div>
       <div class="foot" id="foot"></div>
+      <div class="dl">
+        <button class="btn pri" type="button" id="dlBtn">Download sample list (CSV for Excel)</button>
+        <p class="note" style="margin:6px 0 0">Samples in the current filters: Sample ID, AC name, surveyor, locality, date &amp; time, and whether each is an individual sample or part of a cluster (Cluster 1, Cluster 2…).</p>
+      </div>
     </section>
 
     <section class="pane" id="p-check">
@@ -167,6 +179,11 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
       </div>
       <p class="note"><span class="flag f-same">Same spot</span> 3+ samples all inside the radius &nbsp;<span class="flag f-far">Far</span> samples away from the locality's centre &nbsp;<span class="flag f-dup">Repeat</span> identical coordinates</p>
       <div id="checkBox"></div>
+      <div class="ref" style="margin:18px 0 0">
+        <h3>Sample clusters</h3>
+        <p class="note" style="margin:0 0 8px">Groups of samples taken within the cluster radius of each other (set in the Filters tab). Click a cluster to zoom to it.</p>
+        <div id="clBox"></div>
+      </div>
       <div class="ref" style="margin:18px 0 0">
         <h3>Different localities at the same place</h3>
         <p class="note" style="margin:0 0 8px">Pairs of localities whose sample centres are close together, which can mean surveyors entered different localities but did the samples in the same place. It uses the samples in the current filters, so choose an AC first. Click a pair to see just those two localities, coloured by locality.</p>
@@ -209,6 +226,7 @@ const CONFIG = {
 /* ========================================= */
 
 const KEYS = {
+  sid: ['sample id','sampleid','sample no','sample number','respondent id'],
   surveyor: ['surveyor name','surveyor','surevyor name','surevyor','enumerator','investigator'],
   vendor: ['vendor name','vendor','company','agency'],
   ac: ['ac name','ac','assembly constituency','constituency','assembly'],
@@ -220,7 +238,7 @@ const KEYS = {
   time: ['time stamp','timestamp','time'],
   age: ['age group','age'], gender: ['gender','sex'], occupation: ['occupation']
 };
-const ORDER = ['surveyor','vendor','ac','taluka','locality','geo','lat','lng','date','time','age','gender','occupation'];
+const ORDER = ['sid','surveyor','vendor','ac','taluka','locality','geo','lat','lng','date','time','age','gender','occupation'];
 const FKEYS = ['ac','taluka','locality','vendor','gender','age'];
 const PALETTE = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#0fb5c9','#f032e6','#9a6324','#469990','#800000','#6b8e00','#000075','#e0b000','#ff7f9e','#7d5ba6','#2e8b57','#a9a9a9','#ff4500','#1e90ff','#222222'];
 
@@ -233,7 +251,7 @@ const dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.
 const colorOf = i => i < PALETTE.length ? PALETTE[i] : 'hsl(' + Math.round((i * 137.5) % 360) + ',70%,45%)';
 
 let headers = [], col = {}, rows = [], lastRow = 0, firstLoad = true, newIds = new Map(), colors = new Map();
-const S = {ac:'',taluka:'',locality:'',vendor:'',gender:'',age:'',from:'',to:'',hidden:new Set(),path:'',colorBy:'surveyor',overlapM:500,splitDay:true,sameM:50,farKm:3};
+const S = {showCl:false,clusterM:5,ac:'',taluka:'',locality:'',vendor:'',gender:'',age:'',from:'',to:'',hidden:new Set(),path:'',colorBy:'surveyor',overlapM:500,splitDay:true,sameM:50,farKm:3};
 
 /* ---------- parsing ---------- */
 function detect(h, sample) {
@@ -281,7 +299,7 @@ function toRec(r, rowNum) {
   const dayFrom = d || t;
   return {id: rowNum, raw: r, ll, t, day: dayFrom ? dayKey(dayFrom) : '',
     surveyor: g('surveyor') || '(no name)', vendor: g('vendor'), ac: g('ac'), taluka: g('taluka'),
-    locality: g('locality'), gender: g('gender'), age: g('age')};
+    locality: g('locality'), gender: g('gender'), age: g('age'), sid: g('sid')};
 }
 function pretty(v) {
   const m = String(v).match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):\d\d$/);
@@ -336,12 +354,61 @@ L.control.scale({imperial: false}).addTo(map);
 map.createPane('paths').style.zIndex = 395;
 const pathRenderer = L.canvas({pane: 'paths'});
 const refLayer = L.layerGroup().addTo(map);
+const clLayer = L.layerGroup().addTo(map);   // drawn before the dots so dots stay clickable on top
 let openId = null, rerendering = false; const markerById = new Map();
 map.on('popupopen', e => { const s = e.popup._source; openId = s && s._recId != null ? s._recId : null; });
 map.on('popupclose', () => { if (!rerendering) openId = null; });
 const pathLayer = L.layerGroup().addTo(map), dotLayer = L.layerGroup().addTo(map), numLayer = L.layerGroup().addTo(map), ringLayer = L.layerGroup().addTo(map);
 let visible = [];
 
+/* ---------- clusters: samples within S.clusterM metres of each other (single linkage), numbered per AC ---------- */
+let clusterOf = new Map(), clusters = [], clMemo = {};
+function computeClusters() {
+  if (clMemo.rows === rows && clMemo.n === rows.length && clMemo.m === S.clusterM) return;
+  clMemo = {rows, n: rows.length, m: S.clusterM};
+  clusterOf = new Map(); clusters = [];
+  const R = S.clusterM, pts = rows.filter(r => r.ll);
+  if (!pts.length) return;
+  const maxLat = Math.min(80, Math.max(...pts.map(r => Math.abs(r.ll[0]))));
+  const dLat = R / 110574, dLng = R / (111320 * Math.cos(maxLat * Math.PI / 180));
+  const parent = new Map(pts.map(r => [r.id, r.id]));
+  const find = x => { let r = x; while (parent.get(r) !== r) r = parent.get(r); while (parent.get(x) !== r) { const n = parent.get(x); parent.set(x, r); x = n; } return r; };
+  const grid = new Map(), cell = r => [Math.floor(r.ll[0] / dLat), Math.floor(r.ll[1] / dLng)];
+  for (const r of pts) { const [a, b] = cell(r), k = r.ac + '|' + a + '|' + b; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(r); }
+  for (const r of pts) {
+    const [a, b] = cell(r);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = grid.get(r.ac + '|' + (a + i) + '|' + (b + j)); if (!list) continue;
+      for (const o of list) if (o.id > r.id && dist(r.ll, o.ll) <= R) { const x = find(r.id), y = find(o.id); if (x !== y) parent.set(x, y); }
+    }
+  }
+  const comp = new Map(), byId = new Map(pts.map(r => [r.id, r]));
+  for (const r of pts) { const k = find(r.id); if (!comp.has(k)) comp.set(k, []); comp.get(k).push(r); }
+  const tm = r => r.t ? r.t.getTime() : Infinity;
+  const byAc = new Map();
+  for (const m of comp.values()) if (m.length > 1) {
+    m.sort((x, y) => (tm(x) - tm(y)) || x.id - y.id);
+    if (!byAc.has(m[0].ac)) byAc.set(m[0].ac, []); byAc.get(m[0].ac).push(m);
+  }
+  for (const [ac, list] of byAc) {
+    list.sort((x, y) => (tm(x[0]) - tm(y[0])) || x[0].id - y[0].id);
+    list.forEach((members, i) => {
+      const c = [members.reduce((s, r) => s + r.ll[0], 0) / members.length, members.reduce((s, r) => s + r.ll[1], 0) / members.length];
+      const sv = new Map(); members.forEach(r => sv.set(r.surveyor, (sv.get(r.surveyor) || 0) + 1));
+      const o = {ac, num: i + 1, members, c, rad: Math.max(...members.map(r => dist(c, r.ll))), sv};
+      clusters.push(o); members.forEach(r => clusterOf.set(r.id, o));
+    });
+  }
+}
+function clusterRows(o) { return [...o.sv.entries()].sort((a, b) => b[1] - a[1] || coll.compare(a[0], b[0])); }
+function clusterTip(o) {
+  return '<div class="cltip"><b>Cluster ' + o.num + (o.ac ? ' · ' + esc(o.ac) : '') + ' — ' + o.members.length + ' samples</b>' +
+    clusterRows(o).map(([n, k]) => '<span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:' + (svColors.get(n) || '#555') + '"></span>' + esc(n) + ': ' + k).join('<br>') +
+    '<br><span style="color:var(--mute);font-weight:400">Spread ' + fmtM(o.rad) + '</span></div>';
+}
+const clPx = (o, z) => { const mpp = 156543.03392 * Math.cos(o.c[0] * Math.PI / 180) / Math.pow(2, z); return Math.max(12, (o.rad + S.clusterM) / mpp); };
+let clMarkers = [];
+map.on('zoomend', () => { const z = map.getZoom(); clMarkers.forEach(m => m.setRadius(clPx(m._cl, z))); });
 function popupHtml(rec) {
   const c = colorFor(rec);
   // Pop-up shows only these fields
@@ -353,8 +420,11 @@ function popupHtml(rec) {
   let rd = '';
   if (S.ref && rec.ll) { const d = dist(S.ref.ll, rec.ll), inn = d <= S.ref.km * 1000;
     rd = '<tr><td><b>From ' + esc(S.ref.name || 'reference point') + '</b></td><td><b style="color:' + (inn ? 'var(--accent)' : 'var(--bad)') + '">' + fmtM(d) + (inn ? ' · inside' : ' · outside') + '</b></td></tr>'; }
+  computeClusters();
+  const cl = clusterOf.get(rec.id);
+  const cr = '<tr><td>Sample type</td><td>' + (cl ? '<b style="color:#c2185b">Cluster ' + cl.num + '</b> (' + cl.members.length + ' samples)' : 'Individual sample') + '</td></tr>';
   return '<div class="pop"><b class="t"><span class="dot" style="background:' + c + '"></span>' + esc(rec.surveyor) + '</b>' +
-    '<table>' + rd + trs + '</table>' +
+    '<table>' + rd + trs + cr + '</table>' +
     (g ? '<a href="' + g + '" target="_blank" rel="noopener">Open in Google Maps ↗</a>' : '') + '</div>';
 }
 
@@ -406,6 +476,23 @@ function render(fit) {
         icon: L.divIcon({className: 'num', iconSize: [26, 18], iconAnchor: [13, 22], html: '<span style="background:' + colorFor(p) + '">' + (i + 1) + '</span>'})}).addTo(numLayer));
     }
   }
+  computeClusters();
+  clLayer.clearLayers(); clMarkers = [];
+  const visIds = new Set(visible.map(r => r.id));
+  const visClusters = clusters.filter(o => o.members.some(r => visIds.has(r.id)));
+  if (S.showCl) {
+    const z = map.getZoom();
+    for (const o of visClusters) {
+      const m = L.circleMarker(o.c, {radius: clPx(o, z), color: '#c2185b', weight: 2.5, fillColor: '#c2185b', fillOpacity: .13, bubblingMouseEvents: false})
+        .bindTooltip(() => clusterTip(o), {sticky: true, direction: 'top', opacity: .97});
+      m._cl = o; m.addTo(clLayer); clMarkers.push(m);
+    }
+  }
+  const inCl = visible.filter(r => clusterOf.has(r.id)).length;
+  $('#clNote').innerHTML = S.showCl ? '<span class="clsum"><b>' + visClusters.length + ' cluster' + (visClusters.length === 1 ? '' : 's') + '</b> · ' + inCl + ' of ' + visible.filter(r => r.ll).length +
+    ' samples shown are in a cluster (within ' + S.clusterM + ' m). Hover a circle for surveyors and counts.</span>' :
+    'Samples within the radius of each other form a cluster; linked clusters merge. Numbered per AC.';
+  renderClusterList(visClusters);
   const refM = S.ref ? S.ref.km * 1000 : 0;
   for (const r of visible) {
     if (!r.ll) continue;
@@ -507,6 +594,36 @@ function renderCheck(base) {
   renderOverlap();
 }
 let ovPairs = [];
+let clList = [];
+function renderClusterList(list) {
+  clList = list.slice().sort((a, b) => coll.compare(a.ac, b.ac) || a.num - b.num);
+  const box = $('#clBox');
+  if (!clList.length) { box.innerHTML = '<div class="empty">No clusters within ' + S.clusterM + ' m in the current filters.</div>'; return; }
+  box.innerHTML = '<p style="margin:0 0 6px;font-size:13px"><b style="color:#c2185b">' + clList.length + ' clusters</b> with ' + clList.reduce((s, o) => s + o.members.length, 0) + ' samples.</p>' +
+    '<table><thead><tr><th>Cluster · surveyors</th><th class="r">Samples</th><th class="r">Spread</th></tr></thead><tbody>' +
+    clList.slice(0, 300).map((o, i) => '<tr data-cl="' + i + '"><td><b>Cluster ' + o.num + '</b> <span style="color:var(--mute)">' + esc(o.ac) + '</span><br>' +
+      clusterRows(o).map(([n, k]) => esc(n) + ' (' + k + ')').join(', ') + '</td><td class="r">' + o.members.length + '</td><td class="r">' + fmtM(o.rad) + '</td></tr>').join('') +
+    '</tbody></table>' + (clList.length > 300 ? '<p class="note">Showing the first 300; the download has all of them.</p>' : '');
+}
+function downloadList() {
+  computeClusters();
+  const fmt = t => t ? pad(t.getDate()) + '-' + pad(t.getMonth() + 1) + '-' + t.getFullYear() + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds()) : '';
+  const list = rows.filter(r => pass(r) && !S.hidden.has(keyOf(r)))
+    .sort((a, b) => coll.compare(a.ac, b.ac) || ((a.t ? a.t.getTime() : 0) - (b.t ? b.t.getTime() : 0)) || a.id - b.id);
+  const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [['Sample ID', 'AC name', 'Surveyor', 'Locality', 'Date & time', 'Sample type', 'Cluster', 'Samples in cluster']];
+  for (const r of list) {
+    const o = clusterOf.get(r.id);
+    lines.push([r.sid, r.ac, r.surveyor, r.locality, fmt(r.t), o ? 'Cluster sample' : (r.ll ? 'Individual sample' : 'No location'), o ? 'Cluster ' + o.num : '', o ? o.members.length : '']);
+  }
+  const csv = '\ufeff' + lines.map(l => l.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+  const tag = (S.ac || 'all-ACs').replace(/[^A-Za-z0-9-]+/g, '-');
+  a.download = 'sample-clusters_' + tag + '_' + dayKey(new Date()) + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast('Downloaded ' + list.length + ' samples (' + list.filter(r => clusterOf.has(r.id)).length + ' in clusters, radius ' + S.clusterM + ' m)');
+}
 function renderOverlap() {
   const L2 = new Map();
   visible.forEach(r => { if (!r.ll) return; const k = r.ac + '|' + (r.locality || '(no locality)');
@@ -649,6 +766,17 @@ for (const k of FKEYS) $('#f-' + k).addEventListener('change', e => { S[k] = e.t
 $('#f-from').addEventListener('change', e => { S.from = e.target.value; render(true); });
 $('#f-to').addEventListener('change', e => { S.to = e.target.value; render(true); });
 $('#t-path').addEventListener('change', e => { S.path = e.target.value; render(false); });
+$('#t-cl').addEventListener('change', e => { S.showCl = e.target.checked; render(false); });
+$('#t-clm').addEventListener('change', e => { S.clusterM = Math.min(500, Math.max(1, +e.target.value || 5)); e.target.value = S.clusterM; render(false); });
+$('#dlBtn').addEventListener('click', downloadList);
+$('#clBox').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-cl]'); if (!tr) return;
+  const o = clList[+tr.dataset.cl]; if (!o) return;
+  if (!S.showCl) { S.showCl = true; $('#t-cl').checked = true; render(false); }
+  const pts = o.members.map(r => r.ll);
+  map.fitBounds(pts, {padding: [60, 60], maxZoom: 20});
+  if (window.innerWidth <= 760) $('#map').scrollIntoView({behavior: 'smooth'});
+});
 $('#c-ov').addEventListener('change', e => { S.overlapM = Math.max(10, +e.target.value || 500); render(false); });
 $('#ovBox').addEventListener('click', e => {
   const tr = e.target.closest('tr[data-ov]'); if (!tr) return;
