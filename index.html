@@ -607,14 +607,17 @@ function renderClusterList(list) {
 }
 function downloadList() {
   computeClusters();
-  const fmt = t => t ? pad(t.getDate()) + '-' + pad(t.getMonth() + 1) + '-' + t.getFullYear() + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds()) : '';
+  // yyyy-mm-dd hh:mm:ss is read as a real date and time by Excel whatever the computer's date settings
+  const fmt = t => t ? t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()) + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds()) : '';
+  const fmtD = t => t ? t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()) : '';
+  const fmtT = t => t ? pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds()) : '';
   const list = rows.filter(r => pass(r) && !S.hidden.has(keyOf(r)))
     .sort((a, b) => coll.compare(a.ac, b.ac) || ((a.t ? a.t.getTime() : 0) - (b.t ? b.t.getTime() : 0)) || a.id - b.id);
   const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [['Sample ID', 'AC name', 'Surveyor', 'Locality', 'Date & time', 'Sample type', 'Cluster', 'Samples in cluster']];
+  const lines = [['Sample ID', 'AC name', 'Surveyor', 'Locality', 'Date & time', 'Date', 'Time', 'Sample type', 'Cluster', 'Samples in cluster']];
   for (const r of list) {
     const o = clusterOf.get(r.id);
-    lines.push([r.sid, r.ac, r.surveyor, r.locality, fmt(r.t), o ? 'Cluster sample' : (r.ll ? 'Individual sample' : 'No location'), o ? 'Cluster ' + o.num : '', o ? o.members.length : '']);
+    lines.push([r.sid, r.ac, r.surveyor, r.locality, fmt(r.t), fmtD(r.t), fmtT(r.t), o ? 'Cluster sample' : (r.ll ? 'Individual sample' : 'No location'), o ? 'Cluster ' + o.num : '', o ? o.members.length : '']);
   }
   const csv = '\ufeff' + lines.map(l => l.map(q).join(',')).join('\r\n');
   const a = document.createElement('a');
