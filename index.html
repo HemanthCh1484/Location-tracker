@@ -6,7 +6,7 @@
 <title>Survey Sample Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script>window.SHEET_CONFIG = window.SHEET_CONFIG || {};</script>
-<script src="config.js?v=20261213b"></script>
+<script src="config.js?v=20261213"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <style>
 :root{--bg:#f3f5f2;--panel:#fff;--ink:#17201b;--mute:#5b665f;--line:#dde2dc;--accent:#0f6b4f;--warn:#a84f06;--bad:#bf1f2a;--soft:#eef3ef}
@@ -91,29 +91,6 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
 .cltip{font:600 12.5px/1.45 'Public Sans',sans-serif}.cltip b{display:block;font-size:13.5px;margin-bottom:2px}
 .clsum{font-size:13px;margin:4px 0 0}.clsum b{color:#c2185b}
 .dl{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
-.aiBtn{position:fixed;right:16px;bottom:16px;z-index:1100;display:flex;align-items:center;gap:8px;background:var(--accent);color:#fff;border:0;border-radius:99px;padding:11px 18px;font:700 14px 'Public Sans',sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;min-height:44px}
-.aiBtn[hidden]{display:none}
-.ai{position:fixed;right:16px;bottom:16px;z-index:1200;width:min(420px,calc(100vw - 32px));height:min(640px,calc(100vh - 32px));background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden}
-.ai[hidden]{display:none}
-.ai header{background:var(--accent);padding:10px 14px}
-.ai header b{font-size:15px}
-.ai .x{margin-left:auto;background:none;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer;min-width:36px;min-height:36px}
-.ai .ctx{font-size:12px;color:var(--mute);padding:8px 14px;border-bottom:1px solid var(--line);background:var(--soft)}
-.ai .msgs{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
-.ai .m{max-width:92%;padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
-.ai .m.u{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
-.ai .m.a{align-self:flex-start;background:var(--soft);border-bottom-left-radius:4px}
-.ai .m.a table{font-size:12.5px;margin:6px 0;background:#fff}.ai .m.a td,.ai .m.a th{padding:4px 6px}
-.ai .m.a ul{margin:4px 0;padding-left:18px}.ai .m.a p{margin:0 0 6px}.ai .m.a p:last-child{margin:0}
-.ai .m.e{align-self:flex-start;background:#fbd9dc;color:var(--bad)}
-.ai .chips{display:flex;flex-wrap:wrap;gap:6px}
-.ai .chips button{font:inherit;font-size:12.5px;border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 10px;cursor:pointer;text-align:left;color:var(--ink)}
-.ai form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
-.ai textarea,.ai input[type=password]{flex:1;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;resize:none;min-height:44px;max-height:120px}
-.ai .lock{padding:20px 16px}
-.ai .dots::after{content:'…';animation:blink 1s infinite}
-@keyframes blink{50%{opacity:.2}}
-@media(max-width:760px){.ai{right:8px;bottom:8px;width:calc(100vw - 16px);height:calc(100vh - 16px)}}
 .err{background:#fbd9dc;color:var(--bad);padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
 @media(max-width:760px){
   html,body{height:auto}body{display:block}
@@ -217,26 +194,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
   </aside>
   <div id="map"></div>
 </main>
-<div class="toast" id="toast" style="bottom:76px"></div>
-<button class="aiBtn" id="aiBtn" type="button" hidden aria-label="Ask AI about the data">✦ Ask AI</button>
-<section class="ai" id="ai" hidden aria-label="AI chat about the data">
-  <header style="display:flex;align-items:center;gap:8px;color:#fff"><b>Ask about the data</b><button class="x" id="aiClose" type="button" aria-label="Close chat">×</button></header>
-  <div class="lock" id="aiLock">
-    <p style="margin:0 0 10px">Enter the chat password to use the AI assistant.</p>
-    <form id="aiPwForm" style="padding:0;border:0">
-      <input type="password" id="aiPw" placeholder="Chat password" autocomplete="current-password" required>
-      <button class="btn pri" type="submit">Unlock</button>
-    </form>
-    <label class="toggle" style="font-weight:400;font-size:13px"><input type="checkbox" id="aiRemember"> Remember on this device</label>
-    <p class="note" id="aiLockMsg"></p>
-  </div>
-  <div class="ctx" id="aiCtx" hidden></div>
-  <div class="msgs" id="aiMsgs" hidden></div>
-  <form id="aiForm" hidden>
-    <textarea id="aiQ" rows="1" placeholder="Ask a question about the samples…"></textarea>
-    <button class="btn pri" type="submit" id="aiSend">Send</button>
-  </form>
-</section>
+<div class="toast" id="toast"></div>
 <div class="dlg" id="dlg" hidden>
   <form id="connForm">
     <h2>Connect your Google Sheet</h2>
@@ -562,7 +520,6 @@ function render(fit) {
 
   renderCheck(base);
   renderRef();
-  if (!$('#aiCtx').hidden) aiCtxLine();
   rerendering = false;
   if (openId != null && markerById.has(openId)) markerById.get(openId).openPopup();   // keep an open pop-up open across refreshes
   if (fit) fitVisible();
@@ -983,142 +940,6 @@ function demoFetch(from) {
   }
   const start = Math.max(2, from || 0);
   return {headers: demo.H, rows: demo.out.slice(start - 2), firstRow: start, lastRow: demo.out.length + 1};
-}
-
-/* ---------- AI chat (Google Gemini). The key is stored encrypted in config.js and unlocked with the chat password. ---------- */
-const AI = Object.assign({model: 'gemini-flash-latest', encKey: ''}, SC.gemini || {});
-let aiKey = '', aiHist = [], aiBusy = false;
-const b64u8 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-async function aiUnlock(pw) {
-  const o = JSON.parse(atob(AI.encKey));
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
-  const k = await crypto.subtle.deriveKey({name: 'PBKDF2', salt: b64u8(o.s), iterations: o.n, hash: 'SHA-256'}, base, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
-  return new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64u8(o.i)}, k, b64u8(o.c)));
-}
-function aiContext() {
-  computeClusters();
-  const fmtT = t => t ? t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()) + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) : '';
-  const v = visible, withLoc = v.filter(r => r.ll);
-  const count = (list, f) => { const m = new Map(); list.forEach(r => { const k = f(r) || '(blank)'; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
-  const fl = [];
-  for (const k of FKEYS) if (S[k]) fl.push(k + ' = ' + S[k]);
-  if (S.from) fl.push('from ' + S.from); if (S.to) fl.push('to ' + S.to);
-  if (S.hidden.size) fl.push('hidden ' + (S.colorBy === 'locality' ? 'localities' : 'surveyors') + ': ' + [...S.hidden].slice(0, 30).join(', '));
-  const L = [];
-  L.push('CURRENT FILTERS: ' + (fl.length ? fl.join('; ') : 'none (all data)'));
-  L.push('TOTALS: ' + v.length + ' samples in view (of ' + rows.length + ' in the sheet); ' + withLoc.length + ' with valid GPS. Cluster radius = ' + S.clusterM + ' m.');
-  const days = v.filter(r => r.t).map(r => r.t.getTime()); if (days.length) L.push('Date range: ' + fmtT(new Date(Math.min(...days))) + ' to ' + fmtT(new Date(Math.max(...days))));
-  L.push('\nSAMPLES PER AC: ' + count(v, r => r.ac).map(([k, n]) => k + ' ' + n).join(', '));
-  L.push('SAMPLES PER DATE: ' + count(v, r => r.day).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, n]) => k + ' ' + n).join(', '));
-  L.push('SAMPLES PER VENDOR: ' + count(v, r => r.vendor).map(([k, n]) => k + ' ' + n).join(', '));
-  L.push('GENDER: ' + count(v, r => r.gender).map(([k, n]) => k + ' ' + n).join(', '));
-  L.push('AGE GROUP: ' + count(v, r => r.age).map(([k, n]) => k + ' ' + n).join(', '));
-  // per surveyor
-  const bySv = new Map(); v.forEach(r => { if (!bySv.has(r.surveyor)) bySv.set(r.surveyor, []); bySv.get(r.surveyor).push(r); });
-  L.push('\nPER SURVEYOR (samples | ACs | vendor | localities | days | first-last sample | samples in clusters | route km in time order):');
-  for (const [sv, list] of [...bySv.entries()].sort((a, b) => b[1].length - a[1].length)) {
-    const ts = list.filter(r => r.t).map(r => r.t.getTime()), pts = list.filter(r => r.ll).sort((a, b) => (a.t ? a.t.getTime() : 0) - (b.t ? b.t.getTime() : 0));
-    let km = 0; for (let i = 1; i < pts.length; i++) if (pts[i].day === pts[i - 1].day) km += dist(pts[i - 1].ll, pts[i].ll);
-    L.push('- ' + sv + ' | ' + list.length + ' | ' + [...new Set(list.map(r => r.ac))].join('/') + ' | ' + [...new Set(list.map(r => r.vendor))].join('/') + ' | ' +
-      count(list, r => r.locality).map(([k, n]) => k + ' ' + n).join(', ') + ' | ' + count(list, r => r.day).map(([k, n]) => k + ':' + n).join(', ') + ' | ' +
-      (ts.length ? fmtT(new Date(Math.min(...ts))) + ' – ' + fmtT(new Date(Math.max(...ts))) : '') + ' | ' + list.filter(r => clusterOf.has(r.id)).length + ' | ' + (km / 1000).toFixed(2));
-  }
-  L.push('\nPER LOCALITY (AC | locality | samples | surveyors):');
-  const byLoc = new Map(); v.forEach(r => { const k = r.ac + ' | ' + (r.locality || '(blank)'); if (!byLoc.has(k)) byLoc.set(k, []); byLoc.get(k).push(r); });
-  for (const [k, list] of [...byLoc.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 400)) L.push('- ' + k + ' | ' + list.length + ' | ' + count(list, r => r.surveyor).map(([s, n]) => s + ' ' + n).join(', '));
-  const vis = new Set(v.map(r => r.id)), cl = clusters.filter(o => o.members.some(r => vis.has(r.id)));
-  L.push('\nCLUSTERS (samples within ' + S.clusterM + ' m of each other, merged; numbered per AC): ' + cl.length + ' clusters, ' + v.filter(r => clusterOf.has(r.id)).length + ' samples in clusters.');
-  cl.sort((a, b) => b.members.length - a.members.length).slice(0, 150).forEach(o => L.push('- ' + o.ac + ' Cluster ' + o.num + ': ' + o.members.length + ' samples, spread ' + Math.round(o.rad) + ' m, ' + clusterRows(o).map(([n, k]) => n + ' ' + k).join(', ') + ', first ' + fmtT(o.members[0].t) + ', localities ' + [...new Set(o.members.map(r => r.locality))].join('/')));
-  const flagged = checkGroups.filter(x => x.bad);
-  L.push('\nLOCATION CHECK FLAGS (surveyor | locality | samples | spread | flags) — "same spot" = 3+ samples within ' + S.sameM + ' m; "far" = more than ' + S.farKm + ' km from the locality centre; "repeat" = identical coordinates: ' + flagged.length + ' flagged groups');
-  flagged.slice(0, 150).forEach(x => L.push('- ' + x.sv + ' | ' + x.loc + ' | ' + x.n + ' | ' + Math.round(x.spread) + ' m | ' + [x.same ? 'same spot' : '', x.far ? x.far + ' far' : '', x.dup ? x.dup + ' repeat' : ''].filter(Boolean).join(', ')));
-  L.push('\nDIFFERENT LOCALITIES WITH CENTRES WITHIN ' + S.overlapM + ' m: ' + ovPairs.length);
-  ovPairs.slice(0, 60).forEach(x => L.push('- ' + x.a.loc + ' (' + [...x.a.sv].join(', ') + ') & ' + x.b.loc + ' (' + [...x.b.sv].join(', ') + '): ' + Math.round(x.d) + ' m apart'));
-  if (S.ref) L.push('\nREFERENCE POINT ' + (S.ref.name || '') + ' at ' + S.ref.ll.map(n => n.toFixed(5)).join(', ') + ', radius ' + S.ref.km + ' km: ' + withLoc.filter(r => dist(S.ref.ll, r.ll) <= S.ref.km * 1000).length + ' inside, ' + withLoc.filter(r => dist(S.ref.ll, r.ll) > S.ref.km * 1000).length + ' outside.');
-  const MAX = 3000;
-  L.push('\nSAMPLE ROWS' + (v.length > MAX ? ' (first ' + MAX + ' of ' + v.length + ' by time; use the summaries above for totals)' : '') + ' — columns: sample_id, ac, surveyor, vendor, taluka, locality, datetime, lat, lng, gender, age, cluster');
-  v.slice().sort((a, b) => (a.t ? a.t.getTime() : 0) - (b.t ? b.t.getTime() : 0)).slice(0, MAX).forEach(r => {
-    const o = clusterOf.get(r.id);
-    L.push([r.sid, r.ac, r.surveyor, r.vendor, r.taluka, r.locality, fmtT(r.t), r.ll ? r.ll[0].toFixed(5) : '', r.ll ? r.ll[1].toFixed(5) : '', r.gender, r.age, o ? 'Cluster ' + o.num : ''].join(','));
-  });
-  return L.join('\n');
-}
-function aiSystem(ctx) {
-  return 'You are the data assistant for a survey field-quality dashboard ("Survey Sample Map"). Surveyors collect survey samples with GPS; the team checks whether samples were genuinely taken in the assigned localities or faked in clusters. ' +
-    'Answer ONLY from the data below. Prefer the pre-computed SUMMARIES for counts and totals (they are exact); use the SAMPLE ROWS for specific lookups. Never invent numbers; if something cannot be answered from this data, say so and suggest which filter or tab of the site would help. ' +
-    'Be concise and practical: lead with the answer, then a short table or bullets if useful. Use the same language as the question (English, Hindi or Telugu). Times are local (IST). Distances in metres or km. ' +
-    'Site features you can point to: Filters tab (AC, vendor, taluka, locality, dates, gender, age; colour by surveyor or locality; route lines per surveyor or all samples in time order; Show clusters with radius), Location check tab (reference point and radius, same-spot/far/repeat flags, sample clusters list, different localities at the same place), Download sample list.\n\n' +
-    'DATA (current filters on the site, captured ' + new Date().toLocaleString('en-IN') + '):\n' + ctx;
-}
-function aiMd(t) {
-  const lines = esc(t).split('\n'), out = []; let list = false, tbl = [];
-  const inl = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
-  const flushT = () => { if (!tbl.length) return; const rowsT = tbl.filter(r => !/^\s*\|?\s*:?-{2,}/.test(r)).map(r => r.replace(/^\s*\||\|\s*$/g, '').split('|').map(c => inl(c.trim())));
-    out.push('<table>' + rowsT.map((r, i) => '<tr>' + r.map(c => i ? '<td>' + c + '</td>' : '<th>' + c + '</th>').join('') + '</tr>').join('') + '</table>'); tbl = []; };
-  for (const ln of lines) {
-    if (/^\s*\|.*\|\s*$/.test(ln)) { if (list) { out.push('</ul>'); list = false; } tbl.push(ln); continue; }
-    flushT();
-    const m = ln.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
-    if (m) { if (!list) { out.push('<ul>'); list = true; } out.push('<li>' + inl(m[1]) + '</li>'); continue; }
-    if (list) { out.push('</ul>'); list = false; }
-    const hm = ln.match(/^#{1,4}\s+(.*)/);
-    if (hm) out.push('<p><b>' + inl(hm[1]) + '</b></p>'); else if (ln.trim()) out.push('<p>' + inl(ln) + '</p>');
-  }
-  flushT(); if (list) out.push('</ul>');
-  return out.join('');
-}
-function aiAdd(kind, html) { const d = document.createElement('div'); d.className = 'm ' + kind; d.innerHTML = html; $('#aiMsgs').appendChild(d); $('#aiMsgs').scrollTop = 1e9; return d; }
-function aiCtxLine() { $('#aiCtx').textContent = 'Answers use the ' + visible.length + ' samples in your current filters' + (S.ac ? ' (AC ' + S.ac + ')' : '') + '. Respondent names and phone numbers are never sent. Data goes to Google Gemini.'; }
-function aiShowChat() {
-  $('#aiLock').hidden = true; ['#aiCtx', '#aiMsgs', '#aiForm'].forEach(s => $(s).hidden = false); aiCtxLine();
-  if (!$('#aiMsgs').children.length) {
-    aiAdd('a', '<p>Ask me anything about the samples on the map. For example:</p>');
-    const c = aiAdd('a', ''); c.className = 'chips';
-    ['Which surveyors have the most samples in clusters?', 'Summarise today\'s samples by surveyor and locality', 'Which surveyors look suspicious and why?', 'How many samples per AC and per date?']
-      .forEach(q => { const b = document.createElement('button'); b.type = 'button'; b.textContent = q; b.onclick = () => { $('#aiQ').value = q; $('#aiForm').requestSubmit(); }; c.appendChild(b); });
-  }
-  $('#aiQ').focus();
-}
-async function aiAsk(q) {
-  if (aiBusy || !q.trim()) return; aiBusy = true; $('#aiSend').disabled = true;
-  aiAdd('u', esc(q).replace(/\n/g, '<br>'));
-  const wait = aiAdd('a', '<span class="dots">Thinking</span>');
-  try {
-    const contents = aiHist.slice(-12).concat([{role: 'user', parts: [{text: q}]}]);
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(AI.model) + ':generateContent', {
-      method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': aiKey},
-      body: JSON.stringify({systemInstruction: {parts: [{text: aiSystem(aiContext())}]}, contents, generationConfig: {temperature: 0.2, maxOutputTokens: 4096}})
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const msg = (d.error && d.error.message) || ('error ' + r.status);
-      throw new Error(r.status === 429 ? 'The free Gemini limit has been reached for now. Wait a minute (or until tomorrow if the daily limit is used up) and try again.' :
-        r.status === 400 && /key/i.test(msg) ? 'Gemini rejected the API key. It may have been deleted or restricted.' : 'Gemini error: ' + msg);
-    }
-    const text = ((d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
-    if (!text) throw new Error('Gemini returned no answer' + (d.candidates && d.candidates[0] && d.candidates[0].finishReason ? ' (' + d.candidates[0].finishReason + ')' : '') + '. Try rephrasing.');
-    wait.innerHTML = aiMd(text);
-    aiHist.push({role: 'user', parts: [{text: q}]}, {role: 'model', parts: [{text}]});
-  } catch (e) { wait.className = 'm e'; wait.textContent = e.message || String(e); }
-  aiBusy = false; $('#aiSend').disabled = false; $('#aiMsgs').scrollTop = 1e9;
-}
-if (AI.encKey) {
-  $('#aiBtn').hidden = false;
-  $('#aiBtn').addEventListener('click', async () => {
-    $('#ai').hidden = false; $('#aiBtn').hidden = true;
-    if (aiKey) return aiShowChat();
-    const saved = store.get('aiPw');
-    if (saved) { try { aiKey = await aiUnlock(saved); return aiShowChat(); } catch (e) { store.set('aiPw', ''); } }
-    $('#aiPw').focus();
-  });
-  $('#aiClose').addEventListener('click', () => { $('#ai').hidden = true; $('#aiBtn').hidden = false; });
-  $('#aiPwForm').addEventListener('submit', async e => {
-    e.preventDefault(); $('#aiLockMsg').textContent = 'Checking…';
-    try { aiKey = await aiUnlock($('#aiPw').value); if ($('#aiRemember').checked) store.set('aiPw', $('#aiPw').value); $('#aiPw').value = ''; $('#aiLockMsg').textContent = ''; aiShowChat(); }
-    catch (er) { $('#aiLockMsg').textContent = 'Wrong password.'; }
-  });
-  $('#aiForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#aiQ').value; $('#aiQ').value = ''; aiAsk(q); });
-  $('#aiQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#aiForm').requestSubmit(); } });
 }
 
 load(true);
