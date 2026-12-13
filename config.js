@@ -1,10 +1,11 @@
 // The website reads this Google Sheet directly (it must be shared as "Anyone with the link can view").
+// All rows of the tab are read, even if a filter is switched on in the sheet.
 window.SHEET_CONFIG = {
   sheetId: '1ekKXEf34NlZQeQz1Op6bKwGPttWoZsVmoJN0l4553vA',
   sheetName: 'Data',
   // Google Maps API key (restricted to https://hemanthch1484.github.io/*). Leave '' to use the free OpenStreetMap/Esri maps.
   googleMapsKey: '',
-  hideColumns: ['Surveyor Mobile', 'Device ID', 'Respondent Name', 'Respondent Mobile Number'],   // never downloaded or shown
+  hideColumns: ['Surveyor Mobile', 'Device ID', 'Respondent Name', 'Respondent Mobile Number'],   // never shown on the site
 
   // Optional, more private alternative: an Apps Script Web app (see Code.gs). If set, it is used instead.
   apiUrl: '',

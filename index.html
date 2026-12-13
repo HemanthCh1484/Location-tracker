@@ -6,7 +6,7 @@
 <title>Survey Sample Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script>window.SHEET_CONFIG = window.SHEET_CONFIG || {};</script>
-<script src="config.js?v=20261210"></script>
+<script src="config.js?v=20261213"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <style>
 :root{--bg:#f3f5f2;--panel:#fff;--ink:#17201b;--mute:#5b665f;--line:#dde2dc;--accent:#0f6b4f;--warn:#a84f06;--bad:#bf1f2a;--soft:#eef3ef}
@@ -688,6 +688,35 @@ function gvCell(c, type) {
   if (type === 'timeofday' && Array.isArray(v)) return '1899-12-30T' + pad(v[0]) + ':' + pad(v[1]) + ':' + pad(v[2] || 0);
   return c.f != null ? String(c.f) : String(v);
 }
+/* Read the whole tab as CSV. Unlike the query link, this ignores any filter switched on in the sheet, so every row is loaded. */
+function parseCSV(t) {
+  const out = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n') { row.push(f); out.push(row); row = []; f = ''; }
+    else if (c !== '\r') f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+async function fetchSheetCsv(id, tab, gid) {
+  const base = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(id);
+  const url = tab ? base + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(tab) : base + '/export?format=csv&gid=' + encodeURIComponent(gid || '0');
+  let r;
+  try { r = await fetch(url, {cache: 'no-store'}); } catch (e) { throw new Error('Could not reach the Google Sheet. Check it is shared as "Anyone with the link can view".'); }
+  if (!r.ok) throw new Error('The Google Sheet answered with error ' + r.status + '. Check the sheet link and the tab name' + (tab ? ' ("' + tab + '")' : '') + '.');
+  const text = await r.text();
+  if (/^\s*<!DOCTYPE html|^\s*<html/i.test(text)) throw new Error('The Google Sheet is not public. Share it as "Anyone with the link can view".');
+  const all = parseCSV(text);
+  if (!all.length) return {headers: [], rows: [], firstRow: 2, lastRow: 1};
+  const hide = (SC.hideColumns || []).map(norm);
+  const keep = all[0].map((hd, j) => hide.includes(norm(hd)) && hd ? -1 : j).filter(j => j >= 0);
+  const rows = all.slice(1).map(r => keep.map(j => r[j] ?? ''));
+  return {headers: keep.map(j => all[0][j]), rows, firstRow: 2, lastRow: rows.length + 1};
+}
 async function fetchSheet(id, tab, from) {
   const hide = (SC.hideColumns || []).map(norm);
   if (!gvCols || from <= 2) {
@@ -707,7 +736,7 @@ async function fetchData(from) {
   const c = conn();
   if (!c.url) return demoFetch(from);
   const sm = c.url.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
-  if (sm) return fetchSheet(sm[1], c.tab, from);
+  if (sm) { const gm = c.url.match(/[#&?]gid=(\d+)/); return fetchSheetCsv(sm[1], c.tab, gm ? gm[1] : '0'); }
   const r = await fetch(c.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({key: c.key, from})});
   if (!r.ok) throw new Error('The sheet link answered with error ' + r.status + '. Check the Web app URL and that access is set to "Anyone".');
   let d; try { d = await r.json(); } catch (e) { throw new Error('The sheet link did not return data. Check that the URL ends in /exec and the deployment is the latest version.'); }
