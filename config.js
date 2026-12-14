@@ -5,6 +5,7 @@ window.SHEET_CONFIG = {
   sheetName: 'Data',
   // Google Maps API key (restricted to https://hemanthch1484.github.io/*). Leave '' to use the free OpenStreetMap/Esri maps.
   googleMapsKey: '',
+  dateColumn: 'B',   // sheet column letter of the Date (used to show the last 2 days first)
   hideColumns: ['Surveyor Mobile', 'Device ID', 'Respondent Name', 'Respondent Mobile Number'],   // never shown on the site
 
   // Optional, more private alternative: an Apps Script Web app (see Code.gs). If set, it is used instead.

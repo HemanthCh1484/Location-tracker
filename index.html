@@ -6,7 +6,7 @@
 <title>Survey Sample Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script>window.SHEET_CONFIG = window.SHEET_CONFIG || {};</script>
-<script src="config.js?v=20261213"></script>
+<script src="config.js?v=20261214"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <style>
 :root{--bg:#f3f5f2;--panel:#fff;--ink:#17201b;--mute:#5b665f;--line:#dde2dc;--accent:#0f6b4f;--warn:#a84f06;--bad:#bf1f2a;--soft:#eef3ef}
@@ -714,9 +714,10 @@ function parseCSV(t) {
   if (f !== '' || row.length) { row.push(f); out.push(row); }
   return out;
 }
-async function fetchSheetCsv(id, tab, gid) {
+async function fetchSheetCsv(id, tab, gid, tq) {
   const base = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(id);
-  const url = tab ? base + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(tab) : base + '/export?format=csv&gid=' + encodeURIComponent(gid || '0');
+  const url = tq ? base + '/gviz/tq?tqx=out:csv&headers=1' + (tab ? '&sheet=' + encodeURIComponent(tab) : '&gid=' + encodeURIComponent(gid || '0')) + '&tq=' + encodeURIComponent(tq)
+    : tab ? base + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(tab) : base + '/export?format=csv&gid=' + encodeURIComponent(gid || '0');
   let r;
   try { r = await fetch(url, {cache: 'no-store'}); } catch (e) { throw new Error('Could not reach the Google Sheet. Check it is shared as "Anyone with the link can view".'); }
   if (!r.ok) throw new Error('The Google Sheet answered with error ' + r.status + '. Check the sheet link and the tab name' + (tab ? ' ("' + tab + '")' : '') + '.');
@@ -727,6 +728,10 @@ async function fetchSheetCsv(id, tab, gid) {
   const hide = (SC.hideColumns || []).map(norm);
   const keep = all[0].map((hd, j) => hide.includes(norm(hd)) && hd ? -1 : j).filter(j => j >= 0);
   const rows = all.slice(1).map(r => keep.map(j => r[j] ?? ''));
+  if (!tq) {   // remember which sheet column holds the Date, for the quick "last 2 days" load next time
+    const di = detect(all[0]).date;
+    if (di != null) { let n = di + 1, s = ''; while (n > 0) { s = String.fromCharCode(65 + (n - 1) % 26) + s; n = Math.floor((n - 1) / 26); } store.set('ltDateCol|' + id + '|' + (tab || gid), s); }
+  }
   return {headers: keep.map(j => all[0][j]), rows, firstRow: 2, lastRow: rows.length + 1};
 }
 async function fetchSheet(id, tab, from) {
@@ -756,6 +761,41 @@ async function fetchData(from) {
   return d;
 }
 let busy = false;
+/* ---------- fast start: saved copy from the last visit, or the last 2 days, while the full sheet loads ---------- */
+let previewShown = false, fullDone = false;
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => { try { const r = indexedDB.open('location-tracker', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+  const tx = async (mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+  return {get: k => tx('readonly', s => s.get(k)).catch(() => null), set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null)};
+})();
+const cacheKey = () => 'data|' + conn().url + '|' + (conn().tab || '');
+function applyPreview(d, label) {
+  if (fullDone || !d || !d.rows || !d.rows.length) return false;
+  headers = d.headers; col = detect(headers, d.rows.filter(r => r.filter(v => String(v ?? '').trim()).length > 3).slice(-1000));
+  const recs = [];
+  d.rows.forEach((r, i) => { const rec = toRec(r, 10000000 + i); if (rec.ll || (col.surveyor != null && String(r[col.surveyor] ?? '').trim())) recs.push(rec); });
+  if (!recs.length) return false;
+  rows = recs; previewShown = true;
+  render(true);
+  $('#demo').hidden = true;
+  $('#stat').textContent = label.replace('{n}', recs.length) + ' · loading all samples…';
+  return true;
+}
+async function fastStart() {
+  if (hasApps) return;
+  const c = conn(); if (!c.url) return;
+  const cached = await idb.get(cacheKey());
+  if (cached && cached.d && applyPreview(cached.d, 'Showing {n} saved samples from ' + new Date(cached.at).toLocaleString('en-IN', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}))) return;
+  const sm = c.url.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/); if (!sm) return;
+  const gm = c.url.match(/[#&?]gid=(\d+)/), gid = gm ? gm[1] : '0';
+  const L = store.get('ltDateCol|' + sm[1] + '|' + (c.tab || gid)) || SC.dateColumn || 'B';
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  try {
+    const d = await fetchSheetCsv(sm[1], c.tab, gid, 'select * where ' + L + " >= date '" + dayKey(y) + "'");
+    applyPreview(d, 'Showing the last 2 days ({n} samples)');
+  } catch (e) { /* the full load still runs */ }
+}
 async function load(full) {
   if (busy) return; busy = true; $('#live').className = 'live busy';
   try {
@@ -763,7 +803,7 @@ async function load(full) {
     const d = await fetchData(from);
     const hdrChanged = d.headers.join('\u0001') !== headers.join('\u0001');
     if (!full && (hdrChanged || d.lastRow < lastRow)) { busy = false; return load(true); }
-    if (hdrChanged) { headers = d.headers; col = detect(headers, d.rows.filter(r => r.filter(v => String(v ?? '').trim()).length > 3).slice(-1000)); }
+    if (hdrChanged || (full && !fullDone)) { headers = d.headers; col = detect(headers, d.rows.filter(r => r.filter(v => String(v ?? '').trim()).length > 3).slice(-1000)); }
     const fresh = [];
     d.rows.forEach((r, i) => {
       const rec = toRec(r, d.firstRow + i);
@@ -782,8 +822,11 @@ async function load(full) {
     lastRow = rows.reduce((m, r) => Math.max(m, r.id), 0);
     const added = firstLoad ? [] : rows.filter(r => !prevIds.has(r.id) && r.id > prevLast);
     const now = Date.now(); added.forEach(r => newIds.set(r.id, now));
-    render(firstLoad);
+    const wasPreview = previewShown && !fullDone;
+    if (full) fullDone = true;
+    render(firstLoad && !wasPreview);   // after a quick preview, keep the view the person is already looking at
     if (firstLoad) checkColumns();
+    if (full && d.rows.length && conn().url && !hasApps) idb.set(cacheKey(), {at: Date.now(), d});   // saved copy for an instant start next time
     if (added.length) toast(added.length + ' new sample' + (added.length > 1 ? 's' : '') + ' · ' + [...new Set(added.map(r => r.surveyor))].slice(0, 3).join(', '));
     firstLoad = false;
     $('#live').className = 'live';
@@ -954,6 +997,7 @@ function demoFetch(from) {
   return {headers: demo.H, rows: demo.out.slice(start - 2), firstRow: start, lastRow: demo.out.length + 1};
 }
 
+fastStart();
 load(true);
 }
 </script>
