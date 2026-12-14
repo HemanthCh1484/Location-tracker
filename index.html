@@ -239,7 +239,8 @@ const KEYS = {
   age: ['age group','age'], gender: ['gender','sex'], occupation: ['occupation']
 };
 const ORDER = ['sid','surveyor','vendor','ac','taluka','locality','geo','lat','lng','date','time','age','gender','occupation'];
-const FKEYS = ['ac','taluka','locality','vendor','gender','age'];
+const FKEYS = ['ac','vendor','taluka','locality','gender','age'];
+const CASCADE = ['ac','vendor','taluka','locality'];   // each of these lists only values that fit the ones above it
 const PALETTE = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#0fb5c9','#f032e6','#9a6324','#469990','#800000','#6b8e00','#000075','#e0b000','#ff7f9e','#7d5ba6','#2e8b57','#a9a9a9','#ff4500','#1e90ff','#222222'];
 
 const $ = s => document.querySelector(s);
@@ -435,12 +436,23 @@ function pass(r, except) {
   if (S.to && (!r.day || r.day > S.to)) return false;
   return true;
 }
+// rows a dropdown's options come from: AC → Vendor → Taluka → Locality use only the filters above them (and the dates);
+// Gender and Age use every other filter
+function optionRows(k) {
+  const i = CASCADE.indexOf(k), above = i >= 0 ? CASCADE.slice(0, i) : FKEYS.filter(x => x !== k);
+  return rows.filter(r => {
+    for (const x of above) if (S[x] && r[x] !== S[x]) return false;
+    if (S.from && (!r.day || r.day < S.from)) return false;
+    if (S.to && (!r.day || r.day > S.to)) return false;
+    return true;
+  });
+}
 function buildSelects() {
-  for (const k of FKEYS) {
+  for (const k of FKEYS) {   // in order, so a reset higher up is seen by the dropdowns below it
     const wrap = document.querySelector('.fw[data-k="' + k + '"]'), sel = $('#f-' + k);
-    const has = col[k] != null; wrap.hidden = !has; if (!has) continue;
-    const vals = [...new Set(rows.filter(r => pass(r, k)).map(r => r[k]).filter(Boolean))].sort(coll.compare);
-    if (S[k] && !vals.includes(S[k])) vals.unshift(S[k]);
+    const has = col[k] != null; wrap.hidden = !has; if (!has) { S[k] = ''; continue; }
+    const vals = [...new Set(optionRows(k).map(r => r[k]).filter(Boolean))].sort(coll.compare);
+    if (S[k] && !vals.includes(S[k])) S[k] = '';   // no longer fits the filters above: back to All
     sel.innerHTML = '<option value="">All</option>' + vals.map(v => '<option>' + esc(v) + '</option>').join('');
     sel.value = S[k];
   }
